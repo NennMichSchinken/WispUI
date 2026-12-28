@@ -30,7 +30,9 @@
 
 - Shows on the cast bar when you can start moving without losing the cast
 - A ring round the mouse pointer, so you always find it
-- The settings window in the game's look, in three styles: Game, Grey and Clear Blue
+- FPS and ping next to the clock
+- OLED care for the meter: it darkens when nothing happens and moves by a pixel a minute
+- The settings window in the game's own look, in all eight colour themes
 - Your own colour for every job and role
 - Patch notes in the game, each line takes you to its setting
 - Mouseover casting and Quick Dispel clicks are off in PvP
@@ -71,14 +73,14 @@ WispUI does as little as it can:
 - **Reads, mostly.** It reads the party, effects and cast bar from the game, the same things the game shows you.
 - **Adds to the game's windows, never replaces them.** The cleanse and raise marks and the slidecast window are drawn into the game's own party list and cast bar, and taken out again when you turn them off or unload WispUI.
 - **Acts only when you ask.** Mouseover casting redirects only the spells you picked, only while you press them. A Quick Dispel click uses the game's own action call, the same as pressing the button. Both are off in PvP.
-- **No data leaves your PC.** WispUI makes no internet connections. The meter reads IINACT inside the game, and fights live in memory until you reset or unload.
+- **No data leaves your PC.** WispUI has no server and sends nothing about you anywhere. Only if you turn on the ping display, it pings the game server you are already connected to, every five seconds. The meter reads IINACT inside the game, and fights live in memory until you reset or unload.
 
 <details>
 <summary><b>In more detail</b></summary>
 
-- **One hook, only while it is needed.** Mouseover casting sets a single hook on the game's action call when you put a spell on its list, and removes it when the list is empty or the feature is off. It asks the game whether the spell may go to that member before redirecting it.
+- **Two hooks, each only while it is needed.** The mouse ring sets one on the game's call that changes the pointer, so the ring becomes part of it. Mouseover casting sets one on the game's action call when you put a spell on its list, and removes it when the list is empty or the feature is off. It asks the game whether the spell may go to that member before redirecting it.
 - **No pointers kept.** Party members and pets are looked up by id at the moment they are used, so a member leaving the zone can never be read after the game freed them.
-- **Game windows borrowed, not changed.** The extra parts in the party list and the cast bar reuse the game's own art and are removed on the game's own thread.
+- **Game windows borrowed, not changed.** The extra parts in the party list and the cast bar are added beside the game's own and are removed on the game's own thread.
 - **Stored on disk:** your settings in `%APPDATA%\XIVLauncher\pluginConfigs\WispUI.json`, and nothing else.
 
 </details>

@@ -109,6 +109,7 @@ internal static class News
     private const int GlobalColours = 1;
 
     private const int TrackerBase = 0;
+    private const int TrackerLayout = 1;
 
     private const int PartyBase = 0;
     // Base and Bindings only since the party frames went (2026-10-29). Lines from before that
@@ -121,6 +122,84 @@ internal static class News
 
     public static readonly NewsRelease[] Releases =
     {
+        new(
+            "0.3.0",
+            "2026-12-28",
+            "The game's own look, and a meter that counts it all.",
+            new NewsEntry[]
+            {
+                new(
+                    NewsKind.New,
+                    "The settings window and the meter look like the game's own, in all eight colour themes.",
+                    Screen.Global,
+                    GlobalBase,
+                    "##wisp-global-interface"),
+                new(
+                    NewsKind.New,
+                    "Click a bar in the meter for that player's top skills, or open Details for every skill and a chart of the fight.",
+                    Screen.CombatTracker,
+                    TrackerBase,
+                    "##wisp-ct-bars"),
+                new(
+                    NewsKind.New,
+                    "OLED care: the meter darkens when nothing happens and moves by a pixel a minute against burn-in.",
+                    Screen.CombatTracker,
+                    TrackerLayout,
+                    "##wisp-ct-look"),
+                new(
+                    NewsKind.New,
+                    "FPS and ping next to the clock.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-stats"),
+                new(
+                    NewsKind.Changed,
+                    "WispUI's own party frames are gone, and the marks now live on the game's party list only.",
+                    Screen.PartyFrames,
+                    PartyBase),
+                new(
+                    NewsKind.Changed,
+                    "The cleanse and raise marks frame the whole row and fade to the right like the list itself.",
+                    Screen.PartyFrames,
+                    PartyBase,
+                    "##wisp-pf-cleansegroup"),
+                new(
+                    NewsKind.Changed,
+                    "The mouse ring no longer lags behind the pointer.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-ring"),
+                new(
+                    NewsKind.Changed,
+                    "The cast bar shows no mark on casts you can walk through, on mounts and on items.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-slidecast"),
+                new(
+                    NewsKind.Changed,
+                    "Text is sharp in the game's own font, which is the new default.",
+                    Screen.Global,
+                    GlobalBase,
+                    "##wisp-global-lettering"),
+                new(
+                    NewsKind.Changed,
+                    "The nine bar styles are redrawn, so you can tell them apart.",
+                    Screen.CombatTracker,
+                    TrackerBase,
+                    "##wisp-ct-bars"),
+                new(
+                    NewsKind.Fixed,
+                    "The meter missed second hits, heals from attacks and most PvP skills."),
+                new(
+                    NewsKind.Fixed,
+                    "A fight could go missing when the next one started right after it."),
+                new(
+                    NewsKind.Fixed,
+                    "The cleanse and raise marks did not show up on every row."),
+                new(
+                    NewsKind.Fixed,
+                    "The Defaults button did nothing."),
+            }),
         new(
             "0.2.1",
             "2026-10-28",
