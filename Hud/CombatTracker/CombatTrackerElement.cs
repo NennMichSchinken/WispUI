@@ -227,6 +227,19 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     /// <summary>Where IINACT stands, as of the last look. Kept current by <see cref="RefreshStatus"/>.</summary>
     public IinactState Iinact { get; private set; } = IinactState.Unknown;
 
+    /// <summary>Opens IINACT's own settings window, for the one thing the player sets there.</summary>
+    public void OpenIinactSettings()
+    {
+        foreach (IExposedPlugin plugin in Services.PluginInterface.InstalledPlugins)
+        {
+            if (plugin.IsLoaded && plugin.HasConfigUi && string.Equals(plugin.InternalName, IinactName, StringComparison.OrdinalIgnoreCase))
+            {
+                plugin.OpenConfigUi();
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// Looks at IINACT: installed, started, answering (§5.1a — the list of installed plugins,
     /// then a call that has to come back). Throttled here, so the tick and the settings page
