@@ -209,6 +209,9 @@ public sealed class Plugin : IDalamudPlugin
             m_party.Tick(Environment.TickCount64 / 1000d);
         }
 
+        // Switching the tracker off has to end what it listens to, not only what it shows.
+        m_meter.SettleLine();
+
         // Work that has to keep running while nothing is drawn, or that costs too much to do
         // per frame. Each element throttles its own.
         m_hud.Tick();

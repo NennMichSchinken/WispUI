@@ -169,9 +169,15 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     private CombatEvent? m_testEvent;
     private int m_view = ViewCurrent;
 
+    /// <summary>The finished fight picked from the list. Its place moves up as old ones drop out.</summary>
+    private CombatEvent? m_viewed;
+
     private DateTime m_nextConnect = DateTime.MinValue;
     private DateTime m_nextStatus = DateTime.MinValue;
     private int m_failedConnects;
+
+    /// <summary>Whether IINACT answered the last time it was asked.</summary>
+    private bool m_answered;
     private DateTime m_endAt = DateTime.MaxValue;
     private bool m_wasInDuty;
     private bool m_wasInCombat;
@@ -249,26 +255,49 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             // Gone or stopped: whatever line we had to it is gone with it.
             m_client.Forget();
             m_failedConnects = 0;
+            m_answered = false;
             this.Iinact = installed ? IinactState.NotRunning : IinactState.Missing;
             return;
         }
 
-        if (!m_client.Connected && now >= m_nextConnect)
+        // 🔴 Subscribed only while the tracker is on. The settings window asks too, for the
+        // state it shows, and that alone used to open the line — after which every line of
+        // every fight was read until the plugin went away. Switched off, it is only asked
+        // whether it answers.
+        if (!(this.Enabled && m_client.Connected) && now >= m_nextConnect)
         {
             m_nextConnect = now + ConnectEvery;
-            m_client.Connect();
 
-            if (!m_client.Connected)
+            if (this.Enabled)
             {
-                m_failedConnects++;
+                m_client.Connect();
+                m_answered = m_client.Connected;
             }
+            else
+            {
+                m_answered = IinactClient.Answers();
+            }
+
+            m_failedConnects = m_answered ? 0 : m_failedConnects + 1;
         }
 
         // A plugin that has just started takes a moment to open its line. Only after a few
         // tries in a row is it not answering rather than still starting.
-        this.Iinact = m_client.Connected ? IinactState.Running
+        this.Iinact = (this.Enabled ? m_client.Connected : m_answered) ? IinactState.Running
             : m_failedConnects >= NotAnsweringAfter ? IinactState.NotAnswering
             : IinactState.Starting;
+    }
+
+    /// <summary>
+    /// Lets go of IINACT while the tracker is off. On the plugin's tick rather than in
+    /// <see cref="Tick"/>, which an element that is off never gets.
+    /// </summary>
+    public void SettleLine()
+    {
+        if (!this.Enabled)
+        {
+            m_client.Disconnect();
+        }
     }
 
     public override string Name => Strings.NavCombatTracker;
@@ -1136,6 +1165,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 if (MenuRow(FightIds[i + 2], m_fightLabels[i], m_view == i))
                 {
                     m_view = i;
+                    m_viewed = m_client.GetPast(i);
                     ImGui.CloseCurrentPopup();
                 }
             }
@@ -1255,15 +1285,21 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         if (m_view >= 0)
         {
-            CombatEvent? past = m_client.GetPast(m_view);
-
-            if (past is not null)
+            // Followed by the fight itself, not by its place: the oldest drops out once the
+            // history is full, and every place after it moves up by one.
+            if (m_viewed is not null && !ReferenceEquals(m_client.GetPast(m_view), m_viewed))
             {
-                return past;
+                m_view = m_client.IndexOfPast(m_viewed);
+            }
+
+            if (m_viewed is not null && m_view >= 0)
+            {
+                return m_viewed;
             }
 
             // The fight the list pointed at is gone — a reset, or history running over.
             m_view = ViewCurrent;
+            m_viewed = null;
         }
 
         return m_client.Current;

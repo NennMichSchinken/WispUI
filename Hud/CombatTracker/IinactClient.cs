@@ -81,6 +81,15 @@ internal sealed class IinactClient : IDisposable
         }
     }
 
+    /// <summary>Where a finished fight stands in the history now, or -1 once it has dropped out.</summary>
+    public int IndexOfPast(CombatEvent fight)
+    {
+        lock (m_sync)
+        {
+            return m_past.IndexOf(fight);
+        }
+    }
+
     public CombatEvent? GetPast(int index)
     {
         lock (m_sync)
@@ -130,6 +139,53 @@ internal sealed class IinactClient : IDisposable
         {
             this.Connected = false;
         }
+    }
+
+    /// <summary>Whether IINACT answers at all, without subscribing to anything.</summary>
+    public static bool Answers()
+    {
+        try
+        {
+            return Services.PluginInterface.GetIpcSubscriber<bool>(ListeningEndpoint).InvokeFunc();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ends the subscription, so nothing of a fight is read any more. Asked every tick while
+    /// the tracker is off; without a line it does nothing.
+    /// </summary>
+    public void Disconnect()
+    {
+        if (!this.Connected)
+        {
+            return;
+        }
+
+        this.Connected = false;
+
+        try
+        {
+            Services.PluginInterface.GetIpcSubscriber<string, bool>(UnsubscribeEndpoint).InvokeFunc(SubscriptionEndpoint);
+        }
+        catch (Exception)
+        {
+            // IINACT is gone already, and the subscription with it.
+        }
+
+        // A fight cut off half way would stand there as still running for good.
+        lock (m_sync)
+        {
+            if (m_current is { Active: true })
+            {
+                m_current = null;
+            }
+        }
+
+        this.Log.Close();
     }
 
     private bool ReceiveMessage(JObject data)
@@ -396,13 +452,9 @@ internal sealed class IinactClient : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            Services.PluginInterface.GetIpcSubscriber<string, bool>(UnsubscribeEndpoint).InvokeFunc(SubscriptionEndpoint);
-        }
-        catch (Exception)
-        {
-            // ignore on shutdown
-        }
+        this.Disconnect();
+
+        // Ours to take back: left registered, it keeps the unloaded plugin in memory.
+        m_receiver.UnregisterFunc();
     }
 }
