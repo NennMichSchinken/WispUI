@@ -51,25 +51,42 @@ internal sealed class FightLog
     public FightLog(long startMs)
     {
         this.StartMs = startMs;
-        this.LastMs = startMs;
     }
 
     public long StartMs { get; }
-
-    /// <summary>When the last damage was counted.</summary>
-    public long LastMs;
-
-    /// <summary>How long IINACT last said this fight was, or -1 while IINACT has not reported it.</summary>
-    public double AttachedSeconds = -1d;
 
     public readonly Dictionary<uint, ActorLog> Actors = new();
 
     /// <summary>The enemy with the most health that the party hit: the one the boss line follows.</summary>
     public uint BossId;
     public long BossMaxHp;
+    public string BossName = string.Empty;
 
     /// <summary>The boss's health per second, as a share of its maximum.</summary>
     public readonly List<float> BossHp = new();
+}
+
+/// <summary>One hit or heal off a log line, until it is known which fight it belongs to.</summary>
+internal readonly struct Hit
+{
+    public long At { get; init; }
+    public uint Source { get; init; }
+    public string? SourceName { get; init; }
+    public uint Key { get; init; }
+    public uint ActionId { get; init; }
+    public string? ActionName { get; init; }
+    public SkillKind Kind { get; init; }
+    public bool Heal { get; init; }
+    public long Amount { get; init; }
+    public long OverHeal { get; init; }
+    public bool Crit { get; init; }
+    public bool Direct { get; init; }
+
+    /// <summary>The battle NPC that was hit, for the boss line, or 0.</summary>
+    public uint Enemy { get; init; }
+    public string? EnemyName { get; init; }
+    public long EnemyHp { get; init; }
+    public long EnemyMaxHp { get; init; }
 }
 
 /// <summary>
@@ -81,6 +98,7 @@ internal sealed class FightLog
 /// target id, 8–23 eight pairs of effect flags and value, 24/25 target HP before the hit and
 /// its maximum); 24 = a tick (2 target, 4 "DoT"/"HoT", 6 amount, 7/8 target HP, 17 source);
 /// 03 = a combatant appears (6 owner). Ids starting with 1 are players, with 4 battle NPCs.
+/// A line can carry several hits and heals; 34/35 are the health of whoever used the ability.
 /// The tick line names no skill — the game sends its status id as 0 — so ticks are one row.
 /// </para>
 /// <para>
@@ -106,6 +124,9 @@ internal sealed class CombatLog
     /// <summary>A damage value with this bit in its third byte carries a fourth byte above the first two.</summary>
     private const uint BigDamage = 0x4000;
 
+    /// <summary>A value with this bit lands on whoever used the ability, not on its target.</summary>
+    private const uint OnSource = 0x8000;
+
     /// <summary>Keys for the two tick rows, outside any action id.</summary>
     internal const uint KeyDamageOverTime = 0x7FFF_FFF0;
     internal const uint KeyHealOverTime = 0xFFFF_FFF0;
@@ -116,8 +137,25 @@ internal sealed class CombatLog
     /// <summary>Two hours. A fight longer than that keeps its numbers, not its curve.</summary>
     private const int MaxSeconds = 7200;
 
-    /// <summary>How long a log IINACT never reported must have been quiet before the next hit starts a new one.</summary>
-    private const long LeftoverGapMs = 10_000;
+    /// <summary>
+    /// How far before its reported start a new fight still takes hits, in milliseconds: the
+    /// reported length is in whole seconds and a line takes a moment to arrive.
+    /// </summary>
+    private const long StartSlackMs = 2_000;
+
+    /// <summary>
+    /// How many hits wait at most. A full Frontline brings a few thousand in the half minute
+    /// IINACT can stay silent; past that nobody is asking for them.
+    /// </summary>
+    private const int MaxWaiting = 8_000;
+
+    /// <summary>
+    /// What has come in since IINACT last reported. A line cannot be put down to a fight when
+    /// it arrives: IINACT ends one and starts the next between two reports, and says nothing
+    /// at all while no ally has done anything yet. Counted on arrival, half a minute of a new
+    /// fight went to the old one and was then thrown away (2026-12-28).
+    /// </summary>
+    private readonly List<Hit> m_waiting = new();
 
     private FightLog? m_open;
 
@@ -162,53 +200,94 @@ internal sealed class CombatLog
     }
 
     /// <summary>
-    /// The log for a fight IINACT reports as running, <paramref name="seconds"/> long. Opens one
-    /// if no line has yet, and starts afresh when IINACT's fight got shorter — which only a
-    /// new fight does.
-    /// <para>
-    /// 🔴 Not by the clock. IINACT's duration is first hit to last hit, and it keeps reporting
-    /// a fight as running long after the last hit; measuring the open log's age against it
-    /// took a finished fight for a stale one and threw its skills away (2026-10-29).
-    /// </para>
+    /// The log for a fight IINACT reports as running, <paramref name="seconds"/> long, with
+    /// everything that waited counted into it. When <paramref name="fresh"/> says this is
+    /// another fight than the last one reported, what came before its start still goes to
+    /// the old one.
     /// </summary>
-    public FightLog ForActive(double seconds)
+    public FightLog ForActive(double seconds, bool fresh)
     {
         lock (this.Sync)
         {
-            if (m_open is null || (m_open.AttachedSeconds >= 0d && seconds + 1d < m_open.AttachedSeconds))
+            if (m_open is null || fresh)
             {
-                m_open = new FightLog(Environment.TickCount64 - (long)(seconds * 1000d));
+                this.StartNew(seconds);
             }
 
-            m_open.AttachedSeconds = seconds;
-            return m_open;
+            this.CountWaiting(m_waiting.Count);
+            return m_open!;
         }
     }
 
-    /// <summary>
-    /// The open log for a line about to be counted, opened if there is none. One that IINACT
-    /// never reported as a fight and that went quiet a while ago is left over — ticks running
-    /// on after the last fight closed — and a new fight starts clean instead of inheriting it.
-    /// </summary>
-    private FightLog OpenForDamage()
+    private void StartNew(double seconds)
     {
-        long now = Environment.TickCount64;
+        // IINACT's length runs from the first hit to the last, so it is laid back from the
+        // last hit and not from now.
+        long last = Environment.TickCount64;
 
-        if (m_open is null || (m_open.AttachedSeconds < 0d && now - m_open.LastMs > LeftoverGapMs))
+        for (int i = m_waiting.Count - 1; i >= 0; i--)
         {
-            m_open = new FightLog(now);
+            if (!m_waiting[i].Heal)
+            {
+                last = m_waiting[i].At;
+                break;
+            }
         }
 
-        m_open.LastMs = now;
-        return m_open;
+        long earliest = last - (long)(seconds * 1000d) - StartSlackMs;
+        int first = 0;
+
+        // The fight starts on a hit. A heal or a tick of one before it is not part of it.
+        while (first < m_waiting.Count && (m_waiting[first].Heal || m_waiting[first].At < earliest))
+        {
+            first++;
+        }
+
+        if (m_open is not null)
+        {
+            this.CountWaiting(first);
+        }
+        else
+        {
+            m_waiting.RemoveRange(0, first);
+        }
+
+        m_open = new FightLog(m_waiting.Count > 0 ? m_waiting[0].At : last - (long)(seconds * 1000d));
     }
 
-    /// <summary>Closes the fight in progress, for IINACT has closed its encounter. The next damage opens a new one.</summary>
+    /// <summary>Counts the first <paramref name="count"/> waiting hits into the open fight.</summary>
+    private void CountWaiting(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            this.Count(m_waiting[i]);
+        }
+
+        m_waiting.RemoveRange(0, count);
+    }
+
+    private void Wait(in Hit hit)
+    {
+        if (m_waiting.Count >= MaxWaiting)
+        {
+            m_waiting.RemoveRange(0, MaxWaiting / 2);
+        }
+
+        m_waiting.Add(hit);
+    }
+
+    /// <summary>Closes the fight in progress, for IINACT has closed its encounter.</summary>
     public FightLog? Close()
     {
         lock (this.Sync)
         {
-            FightLog? closed = m_open;
+            if (m_open is null)
+            {
+                return null;
+            }
+
+            this.CountWaiting(m_waiting.Count);
+            FightLog closed = m_open;
             m_open = null;
             return closed;
         }
@@ -219,9 +298,16 @@ internal sealed class CombatLog
         lock (this.Sync)
         {
             m_open = null;
+            m_waiting.Clear();
         }
     }
 
+    /// <summary>
+    /// One ability line. All eight effects are read, not only the first: a double shot lands
+    /// two hits in one line, and an attack that heals carries the hit and the heal side by
+    /// side. Stopping at the first lost every second hit and every such heal (2026-12-28,
+    /// found by comparing recorded fights with IINACT's own totals).
+    /// </summary>
     private void Ability(JArray line)
     {
         if (line.Count < 26)
@@ -231,6 +317,14 @@ internal sealed class CombatLog
 
         uint source = Hex(line[2]);
         uint target = Hex(line[6]);
+
+        if (!(IsPlayer(source) || IsNpc(source)))
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        uint actionId = Hex(line[4]);
 
         for (int pair = 0; pair < 8; pair++)
         {
@@ -244,37 +338,82 @@ internal sealed class CombatLog
 
             uint value = Hex(line[9 + (pair * 2)]);
             long amount = Amount(value);
-            long hp = Dec(line[24]);
-            long maxHp = Dec(line[25]);
-            uint actionId = Hex(line[4]);
 
             if (effect == EffectHeal)
             {
-                if (!IsPlayer(target) || !(IsPlayer(source) || IsNpc(source)) || m_open is null)
+                // A heal that comes with an attack lands on the attacker, not on the target.
+                bool onSelf = (value & OnSource) != 0;
+
+                if (!IsPlayer(onSelf ? source : target))
                 {
-                    return;
+                    continue;
                 }
 
-                SkillTotals heal = this.Skill(source, (string?)line[3], actionId | HealKeyBit, actionId, SkillKind.Ability, true, (string?)line[5]);
-                Count(heal, amount, (flags & HealCrit) != 0, false);
-                heal.OverHeal += Overheal(amount, hp, maxHp);
-                this.PerSecond(source, amount, true);
-                return;
+                long hurtHp = onSelf ? (line.Count > 35 ? Dec(line[34]) : 0) : Dec(line[24]);
+                long hurtMax = onSelf ? (line.Count > 35 ? Dec(line[35]) : 0) : Dec(line[25]);
+                this.Wait(new Hit
+                {
+                    At = now,
+                    Source = source,
+                    SourceName = (string?)line[3],
+                    Key = actionId | HealKeyBit,
+                    ActionId = actionId,
+                    ActionName = (string?)line[5],
+                    Kind = SkillKind.Ability,
+                    Heal = true,
+                    Amount = amount,
+                    Crit = (flags & HealCrit) != 0,
+                    OverHeal = Overheal(amount, hurtHp, hurtMax),
+                });
+                continue;
             }
 
-            if (!IsNpc(target) || source == target || !(IsPlayer(source) || IsNpc(source)))
+            // Damage marked as landing on the attacker is counted too, as IINACT does: leaving
+            // it out put the skills below the meter's own total.
+            if (!this.CountsAsDamage(source, target))
             {
-                return;
+                continue;
             }
 
-            this.OpenForDamage();
-            SkillTotals hit = this.Skill(source, (string?)line[3], actionId, actionId, SkillKind.Ability, false, (string?)line[5]);
-            Count(hit, amount, (flags & DamageCrit) != 0, (flags & DamageDirect) != 0);
-            this.PerSecond(source, amount, false);
-            this.Boss(target, hp - amount, maxHp);
-            return;
+            bool onEnemy = IsNpc(target) && (value & OnSource) == 0;
+            this.Wait(new Hit
+            {
+                At = now,
+                Source = source,
+                SourceName = (string?)line[3],
+                Key = actionId,
+                ActionId = actionId,
+                ActionName = (string?)line[5],
+                Kind = SkillKind.Ability,
+                Amount = amount,
+                Crit = (flags & DamageCrit) != 0,
+                Direct = (flags & DamageDirect) != 0,
+                Enemy = onEnemy ? target : 0u,
+                EnemyName = onEnemy ? (string?)line[7] : null,
+                EnemyHp = Dec(line[24]) - amount,
+                EnemyMaxHp = Dec(line[25]),
+            });
         }
     }
+
+    /// <summary>
+    /// Whether a hit is one the meter's players dealt. Anything on a battle NPC is; on a
+    /// player only what another player did, which is PvP. An enemy hitting a player is damage
+    /// taken. 🔴 An owner does not make it a pet: enemies called for one player carry that
+    /// player as owner, so an owned one counts against players in PvP areas only.
+    /// </summary>
+    private bool CountsAsDamage(uint source, uint target)
+    {
+        if (source == target)
+        {
+            return false;
+        }
+
+        return IsNpc(target) || (IsPlayer(target) && (IsPlayer(source) || (this.Pvp && this.Owners.ContainsKey(source))));
+    }
+
+    /// <summary>Whether this is a PvP area. Set from the framework tick, read by the line thread.</summary>
+    public volatile bool Pvp;
 
     private void Tick(JArray line)
     {
@@ -297,28 +436,43 @@ internal sealed class CombatLog
 
         if (heal)
         {
-            if (!IsPlayer(target) || m_open is null)
+            if (!IsPlayer(target))
             {
                 return;
             }
 
-            SkillTotals hot = this.Skill(source, (string?)line[18], KeyHealOverTime, 0, SkillKind.HealOverTime, true, null);
-            Count(hot, amount, false, false);
-            hot.OverHeal += Overheal(amount, hp, maxHp);
-            this.PerSecond(source, amount, true);
+            this.Wait(new Hit
+            {
+                At = Environment.TickCount64,
+                Source = source,
+                SourceName = (string?)line[18],
+                Key = KeyHealOverTime,
+                Kind = SkillKind.HealOverTime,
+                Heal = true,
+                Amount = amount,
+                OverHeal = Overheal(amount, hp, maxHp),
+            });
             return;
         }
 
-        if (!IsNpc(target) || source == target)
+        if (!this.CountsAsDamage(source, target))
         {
             return;
         }
 
-        this.OpenForDamage();
-        SkillTotals dot = this.Skill(source, (string?)line[18], KeyDamageOverTime, 0, SkillKind.DamageOverTime, false, null);
-        Count(dot, amount, false, false);
-        this.PerSecond(source, amount, false);
-        this.Boss(target, hp - amount, maxHp);
+        this.Wait(new Hit
+        {
+            At = Environment.TickCount64,
+            Source = source,
+            SourceName = (string?)line[18],
+            Key = KeyDamageOverTime,
+            Kind = SkillKind.DamageOverTime,
+            Amount = amount,
+            Enemy = IsNpc(target) ? target : 0u,
+            EnemyName = (string?)line[3],
+            EnemyHp = hp - amount,
+            EnemyMaxHp = maxHp,
+        });
     }
 
     private void Appear(JArray line)
@@ -337,66 +491,62 @@ internal sealed class CombatLog
         }
     }
 
-    private SkillTotals Skill(uint source, string? sourceName, uint key, uint actionId, SkillKind kind, bool heal, string? actionName)
+    /// <summary>Counts one hit or heal into the open fight.</summary>
+    private void Count(in Hit hit)
     {
         FightLog fight = m_open!;
 
-        if (!fight.Actors.TryGetValue(source, out ActorLog? actor))
+        if (!fight.Actors.TryGetValue(hit.Source, out ActorLog? actor))
         {
-            actor = new ActorLog { Id = source, Name = sourceName ?? string.Empty };
-            fight.Actors[source] = actor;
+            actor = new ActorLog { Id = hit.Source, Name = hit.SourceName ?? string.Empty };
+            fight.Actors[hit.Source] = actor;
         }
 
-        if (!actor.Skills.TryGetValue(key, out SkillTotals? skill))
+        if (!actor.Skills.TryGetValue(hit.Key, out SkillTotals? skill))
         {
-            skill = new SkillTotals { ActionId = actionId, Kind = kind, Heal = heal, Name = actionName ?? string.Empty };
-            actor.Skills[key] = skill;
+            skill = new SkillTotals { ActionId = hit.ActionId, Kind = hit.Kind, Heal = hit.Heal, Name = hit.ActionName ?? string.Empty };
+            actor.Skills[hit.Key] = skill;
         }
 
-        return skill;
-    }
-
-    private static void Count(SkillTotals skill, long amount, bool crit, bool direct)
-    {
-        skill.Amount += amount;
+        skill.Amount += hit.Amount;
+        skill.OverHeal += hit.OverHeal;
         skill.Hits++;
-        skill.MaxHit = Math.Max(skill.MaxHit, amount);
+        skill.MaxHit = Math.Max(skill.MaxHit, hit.Amount);
 
-        if (crit && direct)
+        if (hit.Crit && hit.Direct)
         {
             skill.CritDirectHits++;
         }
 
-        if (crit)
+        if (hit.Crit)
         {
             skill.Crits++;
         }
 
-        if (direct)
+        if (hit.Direct)
         {
             skill.DirectHits++;
         }
-    }
 
-    private void PerSecond(uint source, long amount, bool heal)
-    {
-        FightLog fight = m_open!;
-        long second = (Environment.TickCount64 - fight.StartMs) / 1000;
+        long second = (hit.At - fight.StartMs) / 1000;
 
-        if (second < 0 || second >= MaxSeconds || !fight.Actors.TryGetValue(source, out ActorLog? actor))
+        if (second < 0 || second >= MaxSeconds)
         {
             return;
         }
 
-        List<float> series = heal ? actor.Healing : actor.Damage;
+        List<float> series = hit.Heal ? actor.Healing : actor.Damage;
         Grow(series, (int)second, 0f);
-        series[(int)second] += amount;
+        series[(int)second] += hit.Amount;
+
+        if (hit.Enemy != 0u)
+        {
+            Boss(fight, hit.Enemy, hit.EnemyName, hit.EnemyHp, hit.EnemyMaxHp, (int)second);
+        }
     }
 
-    private void Boss(uint target, long hpAfter, long maxHp)
+    private static void Boss(FightLog fight, uint target, string? name, long hpAfter, long maxHp, int second)
     {
-        FightLog fight = m_open!;
-
         if (maxHp <= 0)
         {
             return;
@@ -407,6 +557,7 @@ internal sealed class CombatLog
         {
             fight.BossId = target;
             fight.BossMaxHp = maxHp;
+            fight.BossName = name ?? string.Empty;
             fight.BossHp.Clear();
         }
 
@@ -415,19 +566,12 @@ internal sealed class CombatLog
             return;
         }
 
-        long second = (Environment.TickCount64 - fight.StartMs) / 1000;
-
-        if (second < 0 || second >= MaxSeconds)
-        {
-            return;
-        }
-
         float share = Math.Clamp((float)hpAfter / maxHp, 0f, 1f);
 
         // Seconds without a hit on it keep the last reading, so the line steps rather than drops.
         float last = fight.BossHp.Count > 0 ? fight.BossHp[^1] : share;
-        Grow(fight.BossHp, (int)second, last);
-        fight.BossHp[(int)second] = share;
+        Grow(fight.BossHp, second, last);
+        fight.BossHp[second] = share;
     }
 
     private static void Grow(List<float> series, int index, float fill)

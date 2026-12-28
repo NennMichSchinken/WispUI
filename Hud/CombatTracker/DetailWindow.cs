@@ -91,6 +91,11 @@ internal sealed class DetailWindow
         if (!this.Visible)
         {
             m_width = 0f;
+
+            // Measured anew, whatever is shown: the width is only worked out on a build, and
+            // opened again for the same player in a finished fight nothing else asks for one.
+            // The window then came up with no width at all (2026-12-28).
+            m_builtFrom = null;
         }
 
         this.PlayerKey = playerKey;

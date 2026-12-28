@@ -199,6 +199,7 @@ internal sealed class DetailData
                 }
 
                 this.BuildSkills(skills, heal, shortNumbers);
+                this.OverhealFromLog(skills, heal);
                 return;
             }
 
@@ -211,7 +212,39 @@ internal sealed class DetailData
             var mine = new Dictionary<uint, SkillTotals>();
             Gather(fight.Log, log, name, heal, mine, null);
             this.BuildSkills(mine, heal, shortNumbers);
+            this.OverhealFromLog(mine, heal);
             this.BuildChart(fight.Log, log, name, heal);
+        }
+    }
+
+    /// <summary>
+    /// Puts our own overheal on its tile wherever there is a log. IINACT works out the heal
+    /// that comes with an attack from the target's health, though it lands on the attacker;
+    /// against the health the game reports right after it, ours was right 476 times and
+    /// IINACT's 3 (2026-12-28). It also has to agree with the list below, which is ours.
+    /// </summary>
+    private void OverhealFromLog(Dictionary<uint, SkillTotals> skills, bool heal)
+    {
+        if (!heal)
+        {
+            return;
+        }
+
+        long amount = 0;
+        long over = 0;
+
+        foreach (SkillTotals skill in skills.Values)
+        {
+            if (skill.Heal)
+            {
+                amount += skill.Amount;
+                over += skill.OverHeal;
+            }
+        }
+
+        if (amount > 0)
+        {
+            this.Tiles[1] = Share(Strings.DetailOverheal, over, amount);
         }
     }
 

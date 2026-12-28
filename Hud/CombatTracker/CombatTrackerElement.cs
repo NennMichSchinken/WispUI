@@ -166,6 +166,12 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     /// <summary>The earlier fights, as the list shows them. Built when the list is opened.</summary>
     private readonly List<string> m_fightLabels = new();
 
+    /// <summary>
+    /// The fights behind those lines. A click takes the fight from here and not from the
+    /// history, where one may have ended and moved every place by one since the list opened.
+    /// </summary>
+    private readonly List<CombatEvent> m_fights = new();
+
     private CombatEvent? m_testEvent;
     private int m_view = ViewCurrent;
 
@@ -362,6 +368,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         m_wasInDuty = inDuty;
 
+        m_client.Log.Pvp = Services.ClientState.IsPvP;
+
         bool inCombat = Services.Condition[ConditionFlag.InCombat];
 
         if (inCombat)
@@ -433,6 +441,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         m_client.ClearData();
+        m_fightLabels.Clear();
+        m_fights.Clear();
         m_view = ViewCurrent;
         m_count = 0;
         m_builtFrom = null;
@@ -1174,10 +1184,11 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             // Newest first, the way anybody looks for the pull they just had.
             for (int i = m_fightLabels.Count - 1; i >= 0; i--)
             {
-                if (MenuRow(FightIds[i + 2], m_fightLabels[i], m_view == i))
+                if (MenuRow(FightIds[i + 2], m_fightLabels[i], m_view >= 0 && ReferenceEquals(m_viewed, m_fights[i])))
                 {
-                    m_view = i;
-                    m_viewed = m_client.GetPast(i);
+                    // Its place now; -1, the current fight, when it has dropped out meanwhile.
+                    m_viewed = m_fights[i];
+                    m_view = m_client.IndexOfPast(m_viewed);
                     ImGui.CloseCurrentPopup();
                 }
             }
@@ -1417,11 +1428,13 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     private void BuildFightLabels()
     {
         m_fightLabels.Clear();
+        m_fights.Clear();
         List<CombatEvent> past = m_client.SnapshotPast();
 
         for (int i = 0; i < past.Count && i < IinactClient.MaxHistory; i++)
         {
             Encounter? encounter = past[i].Encounter;
+            m_fights.Add(past[i]);
             m_fightLabels.Add((encounter?.Title ?? string.Empty) + " (" + (encounter?.Duration ?? "00:00") + ")");
         }
     }
