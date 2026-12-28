@@ -1342,7 +1342,15 @@ internal static class Tokens
 
         public static float LegacyMarkRadius => WorldPx(6f);
 
-        public const float LegacyWash = 0.18f;
+        /// <summary>
+        /// The wash at full fill strength. Short of solid, so the names and bars on it stay
+        /// readable (Florian, 2026-12-28: at most ninety; it was eighteen before, which left
+        /// the slider with nothing to do).
+        /// </summary>
+        public const float LegacyWash = 0.9f;
+
+        /// <summary>In how many upright strips the preview draws a mark that runs out.</summary>
+        public const int LegacyFadeStrips = 32;
 
         // --- Quick Dispel ---------------------------------------------------------
         // On the world, so screen pixels (WorldPx), never the suite scale.
@@ -1387,12 +1395,22 @@ internal static class Tokens
         // --- the slide window on the game's cast bar ----------------------------
 
         /// <summary>
-        /// The see-through lead-in on the left of the game's gauge art, in the gauge's own
-        /// units. The art is placed this far before the slide point so that its visible left
-        /// edge lands on it. The same margin the gauge carries (measured 2026-09-25: the
-        /// visible rim starts 7 to 8 units inside the 160-unit gauge).
+        /// How far before the slide point the frame's art is placed, in the gauge's own units.
+        /// MEASURED off two screenshots 2026-12-28: the game's fill ends 7.5 units short of
+        /// its share of the bar, and the middle of the frame's line lies 4.7 units inside its
+        /// art. Together the fill touches the frame exactly at the slide point; it was 8 before,
+        /// and the fill arrived a few hundredths late.
         /// </summary>
-        public const float SlideArtLeadIn = 8f;
+        public const float SlideArtLeadIn = 12f;
+
+        /// <summary>
+        /// The earliest the server's word is believed, in seconds before the end. MEASURED on
+        /// 1,879 recorded casts: it never decides earlier than 0.55.
+        /// </summary>
+        public const float SlideEarliest = 0.6f;
+
+        /// <summary>How long somebody has to walk through a cast, unbroken, before it counts as one that allows it.</summary>
+        public const float SlideWalkSeconds = 0.15f;
 
         /// <summary>
         /// How strongly the green fill covers the game's pink fill once the server has taken

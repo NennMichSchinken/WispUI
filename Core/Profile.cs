@@ -295,11 +295,13 @@ public sealed class Profile
         to.CleanseThickness = from.CleanseThickness;
         to.CleanseColour = from.CleanseColour;
         to.CleanseOpacity = from.CleanseOpacity;
+        to.CleanseFade = from.CleanseFade;
         to.RaiseMark = from.RaiseMark;
         to.ShowRaiseMark = from.ShowRaiseMark;
         to.RaiseColour = from.RaiseColour;
         to.RaiseThickness = from.RaiseThickness;
         to.RaiseOpacity = from.RaiseOpacity;
+        to.RaiseFade = from.RaiseFade;
         to.ShowRaiseIcon = from.ShowRaiseIcon;
         to.ShowInvulnIcon = from.ShowInvulnIcon;
         to.ShowRescueIcon = from.ShowRescueIcon;

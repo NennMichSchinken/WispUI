@@ -917,6 +917,12 @@ public sealed class Configuration : IPluginConfiguration
         /// </summary>
         public float CleanseOpacity { get; set; } = 1f;
 
+        /// <summary>
+        /// Whether the mark runs out to the right the way the game's own list background does
+        /// (Florian, 2026-12-28), rather than standing as a closed frame.
+        /// </summary>
+        public bool CleanseFade { get; set; }
+
         // --- the raise mark: the same marking, saying the opposite thing -------------------
         // Cleanse says "you have to do something". This says "somebody already is" — which is
         // why it is worth a mark of its own rather than a second meaning for the first one.
@@ -940,6 +946,9 @@ public sealed class Configuration : IPluginConfiguration
         public float RaiseThickness { get; set; } = 3f;
 
         public float RaiseOpacity { get; set; } = 1f;
+
+        /// <summary>As <see cref="CleanseFade"/>, for this mark.</summary>
+        public bool RaiseFade { get; set; }
 
         // --- rescue: a raise on its way, and somebody who cannot be killed -------
         // Their own place on the frame rather than a slot in the icon row, because the row
@@ -1392,6 +1401,16 @@ public sealed class Configuration : IPluginConfiguration
         /// </summary>
         public uint CursorRingColour { get; set; } = Style.Tokens.Col.CursorRing;
 
+        /// <summary>
+        /// Frame rate and ping in the server info bar (Florian, 2026-12-28, in place of two
+        /// plugins of their own). Off by default, like every helper on this page.
+        /// </summary>
+        public bool StatsEnabled { get; set; }
+
+        public bool StatsFps { get; set; } = true;
+
+        public bool StatsPing { get; set; } = true;
+
         internal void Sanitise()
         {
             // A see-through outline would be one nobody can find; every swatch in the suite
@@ -1484,9 +1503,11 @@ public sealed class Configuration : IPluginConfiguration
         var shipped = new PartyFramesConfig();
         this.PartyFrames.CleanseColour = shipped.CleanseColour;
         this.PartyFrames.CleanseOpacity = shipped.CleanseOpacity;
+        this.PartyFrames.CleanseFade = shipped.CleanseFade;
         this.PartyFrames.CleanseOnlyWhenAble = shipped.CleanseOnlyWhenAble;
         this.PartyFrames.RaiseColour = shipped.RaiseColour;
         this.PartyFrames.RaiseOpacity = shipped.RaiseOpacity;
+        this.PartyFrames.RaiseFade = shipped.RaiseFade;
         this.MarkDirty();
     }
 
@@ -1506,6 +1527,7 @@ public sealed class Configuration : IPluginConfiguration
         {
             SlidecastEnabled = this.QualityOfLife.SlidecastEnabled,
             CursorRingEnabled = this.QualityOfLife.CursorRingEnabled,
+            StatsEnabled = this.QualityOfLife.StatsEnabled,
         };
         this.MarkDirty();
     }

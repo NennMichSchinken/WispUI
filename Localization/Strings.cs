@@ -147,6 +147,10 @@ internal static class Strings
     public const string MarkOpacityTooltip =
         "How solid the mark is.";
 
+    public const string MarkFade = "Fade to the right";
+    public const string MarkFadeTooltip =
+        "The mark runs out to the right, like the background of the game's party list.";
+
     public const string CleanseColour = "Colour";
     public const string GroupRaiseMark = "Being raised";
     public const string GroupRaiseMarkHint = "A mark on the row of anyone a raise is already on its way to.";
@@ -255,7 +259,7 @@ internal static class Strings
     public const string GroupSlidecast = "Cast bar";
     public const string GroupSlidecastHint = "Marks the end of a cast you can already move out of.";
     public const string SlidecastWaitColour = "Not yet";
-    public const string SlidecastWaitTooltip = "The outline over the last half second of a cast, before the server has taken it. Moving now still cancels the cast.";
+    public const string SlidecastWaitTooltip = "The outline at the end of a cast, before the server has taken it. Moving now still cancels the cast. Casts you can walk through have no outline.";
     public const string SlidecastReadyColour = "Safe to move";
     public const string SlidecastReadyTooltip = "The colour the moment the server has taken the cast. From here on you can move and the cast still goes through.";
     public const string SlidecastFill = "Fill when safe";
@@ -265,6 +269,17 @@ internal static class Strings
     public const string CursorRingSize = "Size";
     public const string CursorRingThickness = "Thickness";
     public const string CursorRingColour = "Colour";
+    public const string GroupStats = "FPS and ping";
+    public const string GroupStatsHint = "Shown in the server info bar, next to the clock.";
+    public const string StatsFps = "FPS";
+    public const string StatsPing = "Ping";
+    public const string StatsPingTooltip = "How long the game server takes to answer, measured every five seconds.";
+    public const string InfoBarStatsName = "WispUI FPS and ping";
+    public const string InfoBarStatsTooltip = "FPS and ping. Click for the settings.";
+    public const string InfoBarFpsUnit = " fps";
+    public const string InfoBarPingUnit = " ms";
+    public const string InfoBarNoPing = "-- ms";
+    public const string InfoBarBetween = "  ";
 
     // On the meter itself.
     public const string MeterViewCurrent = "Current";

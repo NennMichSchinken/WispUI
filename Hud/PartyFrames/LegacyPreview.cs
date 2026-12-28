@@ -38,6 +38,20 @@ internal static class LegacyPreview
             Vector2 min = new(origin.X, MathF.Round(origin.Y + (i * (height + Tokens.Metric.LegacyRowGap))));
             Vector2 max = new(min.X + width, min.Y + height);
 
+            // The mark — variant D (Florian, 2026-09-25): an outline round the whole row and a
+            // wash inside it, under the name and the bar like in the game. Raise over cleanse,
+            // because "somebody is already on it" is the reason to stop looking at the row.
+            bool raising = member.RaiseRemaining > 0f || member.RaiseIsLanded;
+
+            if (raising && cfg.ShowRaiseMark)
+            {
+                DrawMark(dl, min, max, cfg.RaiseColour, cfg.RaiseOpacity, cfg.RaiseFade);
+            }
+            else if (member.HasDispellable && cfg.ShowCleanseMark)
+            {
+                DrawMark(dl, min, max, cfg.CleanseColour, cfg.CleanseOpacity, cfg.CleanseFade);
+            }
+
             // The job icon, the game's own picture in the game's own framed set.
             float iconY = MathF.Round(min.Y + ((height - icon) * 0.5f));
             Vector2 iconMin = new(min.X + pad, iconY);
@@ -58,20 +72,31 @@ internal static class LegacyPreview
             dl.AddRectFilled(barMin, barMax, Tokens.Col.LegacyTrack);
             float fraction = member.MaxHp == 0u ? 0f : (float)member.Hp / member.MaxHp;
             dl.AddRectFilled(barMin, new Vector2(MathF.Round(barMin.X + ((barMax.X - barMin.X) * fraction)), barMax.Y), Tokens.Col.LegacyHealth);
+        }
+    }
 
-            // The mark — variant D (Florian, 2026-09-25): an outline round the whole row and a
-            // light wash inside it. Raise over cleanse, because "somebody is already on it"
-            // is the reason to stop looking at the row.
-            bool raising = member.RaiseRemaining > 0f || member.RaiseIsLanded;
+    private static void DrawMark(ImDrawListPtr dl, Vector2 min, Vector2 max, uint colour, float strength, bool fade)
+    {
+        if (!fade)
+        {
+            DrawMark(dl, min, max, colour, strength);
+            return;
+        }
 
-            if (raising && cfg.ShowRaiseMark)
-            {
-                DrawMark(dl, min, max, cfg.RaiseColour, cfg.RaiseOpacity);
-            }
-            else if (member.HasDispellable && cfg.ShowCleanseMark)
-            {
-                DrawMark(dl, min, max, cfg.CleanseColour, cfg.CleanseOpacity);
-            }
+        // The same mark in upright strips, each a little weaker than the one before. Only the
+        // settings window pays for it: on the list this is one picture.
+        float width = max.X - min.X;
+        for (int i = 0; i < Tokens.Metric.LegacyFadeStrips; i++)
+        {
+            float from = (float)i / Tokens.Metric.LegacyFadeStrips;
+            float to = (i + 1f) / Tokens.Metric.LegacyFadeStrips;
+            uint faded = Tokens.Col.Faded(colour, MarkShape.Fade((from + to) * 0.5f));
+            dl.PushClipRect(
+                new Vector2(MathF.Round(min.X + (width * from)), min.Y),
+                new Vector2(MathF.Round(min.X + (width * to)), max.Y),
+                true);
+            DrawMark(dl, min, max, faded, strength);
+            dl.PopClipRect();
         }
     }
 

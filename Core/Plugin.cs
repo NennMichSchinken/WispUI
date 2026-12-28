@@ -31,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
 
     /// <summary>The slide window. Owned here because it puts a node into the game's cast bar, which must come out on the way.</summary>
     private readonly Hud.QualityOfLife.SlidecastElement m_slidecast;
+    private readonly Hud.QualityOfLife.InfoBarStats m_stats;
 
     /// <summary>The party frames. Owned here because in Legacy they lay marks into the game's party list, which must come out on the way.</summary>
     private readonly PartyFramesElement m_frames;
@@ -89,6 +90,7 @@ public sealed class Plugin : IDalamudPlugin
 
         m_infoBar = new InfoBarEntry(m_configWindow);
         m_infoBar.Apply(m_config.ShowInfoBarEntry);
+        m_stats = new Hud.QualityOfLife.InfoBarStats(m_config, () => m_configWindow.OpenAt(Screen.QualityOfLife));
         m_configWindow.InfoBarPreferenceChanged += this.OnInfoBarPreferenceChanged;
 
         // Coming out of edit mode puts the settings window back. Going in closed it, and
@@ -142,6 +144,7 @@ public sealed class Plugin : IDalamudPlugin
         m_frames.Dispose();
 
         m_configWindow.ReleaseCursor();
+        m_stats.Dispose();
         m_infoBar.Dispose();
         m_commands.Dispose();
         m_windows.RemoveAllWindows();
@@ -212,6 +215,9 @@ public sealed class Plugin : IDalamudPlugin
 
         // Switching the tracker off has to end what it listens to, not only what it shows.
         m_meter.SettleLine();
+
+        // Frame rate and ping beside the clock: looks once a second, or not at all when off.
+        m_stats.Tick();
 
         // Work that has to keep running while nothing is drawn, or that costs too much to do
         // per frame. Each element throttles its own.

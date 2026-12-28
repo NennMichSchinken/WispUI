@@ -10,8 +10,8 @@ namespace WispUI.Style;
 /// </summary>
 internal static class MarkShape
 {
-    public const int Width = 64;
-    public const int Height = 32;
+    public const int Width = 128;
+    public const int Height = 64;
 
     /// <summary>One shape's side, how far the first sits from the corner, and from the first to the second.</summary>
     public const int Side = 24;
@@ -20,6 +20,26 @@ internal static class MarkShape
 
     /// <summary>The part of a side that keeps its size when the shape is stretched.</summary>
     public const int Corner = 8;
+
+    /// <summary>
+    /// The same two shapes once more, running out to the right: how wide they are in the
+    /// picture and how far down they sit.
+    /// </summary>
+    public const int FadeSide = 48;
+    public const int FadeStep = 56;
+    public const int FadeTop = 36;
+
+    /// <summary>How wide a row's mark is drawn, which decides where on it a stretched pixel ends up.</summary>
+    private const float DrawnWidth = 349f;
+
+    /// <summary>
+    /// How strong the game's own party list background is along its length, from the middle on,
+    /// at even steps (read off its art, 2026-12-28): whole for two fifths, then slowly, then
+    /// quickly gone. The mark runs out the same way, so the two end together.
+    /// </summary>
+    private static readonly float[] s_fade = [1f, 0.97f, 0.93f, 0.89f, 0.85f, 0.81f, 0.74f, 0.61f, 0.45f, 0.29f, 0.15f, 0.03f, 0f];
+
+    private const float FadeStart = 0.42f;
 
     private const float Radius = 6f;
     private const float Edge = 2f;
@@ -38,9 +58,35 @@ internal static class MarkShape
                 Put(pixels, Margin + x, Margin + y, outer - inner);
                 Put(pixels, Margin + Step + x, Margin + y, inner);
             }
+
+            for (int x = 0; x < FadeSide; x++)
+            {
+                // The middle is stretched, the two ends are not. The shape itself is the same
+                // all along the middle, so any of its columns will do there.
+                bool left = x < Corner;
+                bool right = x >= FadeSide - Corner;
+                int column = left ? x : right ? x - (FadeSide - Side) : Side / 2;
+                float drawn = left ? x + 0.5f
+                    : right ? DrawnWidth - FadeSide + x + 0.5f
+                    : Corner + ((x + 0.5f - Corner) / (FadeSide - (2f * Corner)) * (DrawnWidth - (2f * Corner)));
+
+                float fade = Fade(drawn / DrawnWidth);
+                float outer = Cover(column, y, 0f);
+                float inner = Cover(column, y, Edge);
+                Put(pixels, Margin + x, FadeTop + y, (outer - inner) * fade);
+                Put(pixels, Margin + FadeStep + x, FadeTop + y, inner * fade);
+            }
         }
 
         return pixels;
+    }
+
+    /// <summary>How much is left of a mark that runs out, this far along it (0 to 1).</summary>
+    public static float Fade(float along)
+    {
+        float at = Math.Clamp((along - FadeStart) / (1f - FadeStart), 0f, 1f) * (s_fade.Length - 1);
+        int step = Math.Min((int)at, s_fade.Length - 2);
+        return s_fade[step] + ((s_fade[step + 1] - s_fade[step]) * (at - step));
     }
 
     private static void Put(byte[] pixels, int x, int y, float alpha)

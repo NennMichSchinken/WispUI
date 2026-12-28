@@ -38,6 +38,9 @@ internal sealed class PartyFramesElement : HudElement, IDisposable
     /// </summary>
     private readonly uint[] m_marks = new uint[NativeUi.PartyRows];
 
+    /// <summary>Per row, whether its mark runs out to the right.</summary>
+    private readonly bool[] m_fades = new bool[NativeUi.PartyRows];
+
     public PartyFramesElement(Configuration config, PartySnapshot party)
     {
         m_config = config;
@@ -77,7 +80,7 @@ internal sealed class PartyFramesElement : HudElement, IDisposable
             return;
         }
 
-        NativeUi.UpdatePartyMarks(args.Addon.Address, m_marks);
+        NativeUi.UpdatePartyMarks(args.Addon.Address, m_marks, m_fades);
     }
 
     private void OnPartyListGone(AddonEvent type, AddonArgs args) => NativeUi.ForgetPartyMarks(args.Addon.Address);
@@ -126,10 +129,12 @@ internal sealed class PartyFramesElement : HudElement, IDisposable
             if (cfg.ShowRaiseMark && member.RaiseRemaining > 0f)
             {
                 m_marks[member.ListRow] = Tokens.Col.Faded(cfg.RaiseColour, cfg.RaiseOpacity);
+                m_fades[member.ListRow] = cfg.RaiseFade;
             }
             else if (cleanse && member.HasDispellable && member.Hp > 0)
             {
                 m_marks[member.ListRow] = Tokens.Col.Faded(cfg.CleanseColour, cfg.CleanseOpacity);
+                m_fades[member.ListRow] = cfg.CleanseFade;
             }
         }
     }
