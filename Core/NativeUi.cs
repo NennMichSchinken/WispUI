@@ -1330,8 +1330,27 @@ internal static class NativeUi
 
     private const uint PartyMarkNodeId = 0x57495360u;
 
-    /// <summary>Our mark on each row, and the party list window they were put into.</summary>
+    private const uint PartyEdgeNodeId = PartyMarkNodeId + 0x20u;
+
+    // Where the mark lies, seen from the game's own highlight on that row: far enough left to
+    // take the job icon in, and as tall as the row's contents (measured off the list's own
+    // layout and a screenshot, 2026-12-28). The highlight itself ends in a soft rim.
+    private const float PartyMarkLeft = -33f;
+    private const float PartyMarkTop = -2f;
+    private const float PartyMarkBottom = 41f;
+    private const float PartyMarkRightIn = 4f;
+
+    /// <summary>Our mark on each row — its fill and its edge — and the party list window they were put into.</summary>
     private static readonly nint[] s_partyMarks = new nint[PartyRows];
+    private static readonly nint[] s_partyEdges = new nint[PartyRows];
+
+    /// <summary>
+    /// The parts list of the mark's own picture, made once and kept until the game closes.
+    /// 🔴 Never given back, on purpose: a frame the game has not finished may still draw from
+    /// the texture, and eight kilobytes are cheaper than a crash on unload.
+    /// </summary>
+    private static nint s_markArt;
+    private static bool s_markArtFailed;
 
     private static nint s_partyMarksAddon;
 
@@ -1356,6 +1375,7 @@ internal static class NativeUi
         if (s_partyMarksAddon != 0 && s_partyMarksAddon != addonAddress)
         {
             Array.Clear(s_partyMarks);
+            Array.Clear(s_partyEdges);
             s_partyMarksAddon = 0;
         }
 
@@ -1364,6 +1384,7 @@ internal static class NativeUi
             var member = PartyRow(list, row);
             AtkNineGridNode* glow = member->TargetGlow;
             var mark = (AtkNineGridNode*)s_partyMarks[row];
+            var edge = (AtkNineGridNode*)s_partyEdges[row];
             uint colour = row < colours.Length ? colours[row] : 0u;
 
             if (glow is null || member->PartyMemberComponent is null)
@@ -1385,46 +1406,142 @@ internal static class NativeUi
                     continue;
                 }
 
-                mark = NewNineGridLike(glow, PartyMarkNodeId + (uint)row, glow->PartId);
-                if (mark is null)
+                AtkUldPartsList* art = MarkArt();
+                if (art is null)
                 {
+                    return;
+                }
+
+                mark = NewMarkPiece(glow, PartyMarkNodeId + (uint)row, art, 1u);
+                edge = NewMarkPiece(glow, PartyEdgeNodeId + (uint)row, art, 0u);
+                if (mark is null || edge is null)
+                {
+                    FreeNineGrid(mark);
+                    FreeNineGrid(edge);
                     continue;
                 }
 
                 // Right after the container, so the mark is drawn where the game's own
                 // highlight is: behind the name, the bars and the icons.
                 LinkAfter(container, &mark->AtkResNode);
+                LinkAfter(&mark->AtkResNode, &edge->AtkResNode);
                 member->PartyMemberComponent->UldManager.UpdateDrawNodeList();
                 s_partyMarks[row] = (nint)mark;
+                s_partyEdges[row] = (nint)edge;
                 s_partyMarksAddon = addonAddress;
             }
 
-            AtkResNode* node = &mark->AtkResNode;
-
             if (colour == 0u)
             {
-                node->NodeFlags &= ~NodeFlags.Visible;
+                mark->AtkResNode.NodeFlags &= ~NodeFlags.Visible;
+                edge->AtkResNode.NodeFlags &= ~NodeFlags.Visible;
                 continue;
             }
 
-            // Exactly where the game puts its own glow, so the mark is the glow's shape on
-            // that row whatever the list's layout, scale or row height.
-            node->SetPositionFloat(container->X + glow->AtkResNode.X, container->Y + glow->AtkResNode.Y);
-            node->SetWidth(glow->AtkResNode.Width);
-            node->SetHeight(glow->AtkResNode.Height);
+            // Hung on the game's own highlight, so it follows the list's layout and scale.
+            float left = container->X + glow->AtkResNode.X + PartyMarkLeft;
+            float top = container->Y + glow->AtkResNode.Y + PartyMarkTop;
+            float width = glow->AtkResNode.Width - PartyMarkLeft - PartyMarkRightIn;
+            const float height = PartyMarkBottom - PartyMarkTop;
 
-            // Add only, as on the cast bar: the glow art's own colour counts for nothing and
-            // its shape is filled with exactly ours.
-            node->MultiplyRed = 0;
-            node->MultiplyGreen = 0;
-            node->MultiplyBlue = 0;
-            node->AddRed = (short)(colour & 0xFFu);
-            node->AddGreen = (short)((colour >> 8) & 0xFFu);
-            node->AddBlue = (short)((colour >> 16) & 0xFFu);
-            node->Color.A = (byte)((colour >> 24) & 0xFFu);
-            node->NodeFlags |= NodeFlags.Visible;
-            node->DrawFlags |= 1u;
+            // The edge always whole, the fill as strong as the player set it — the same two
+            // rules the settings preview is drawn by.
+            float strength = ((colour >> 24) & 0xFFu) * Tokens.Metric.LegacyWash;
+            PlaceMarkPiece(mark, left, top, width, height, colour, (byte)MathF.Round(strength));
+            PlaceMarkPiece(edge, left, top, width, height, colour, byte.MaxValue);
         }
+    }
+
+    private static unsafe AtkNineGridNode* NewMarkPiece(AtkNineGridNode* glow, uint id, AtkUldPartsList* art, uint part)
+    {
+        AtkNineGridNode* node = NewNineGridLike(glow, id, glow->PartId);
+        if (node is null)
+        {
+            return null;
+        }
+
+        node->PartsList = art;
+        node->PartId = part;
+        node->TopOffset = MarkShape.Corner;
+        node->BottomOffset = MarkShape.Corner;
+        node->LeftOffset = MarkShape.Corner;
+        node->RightOffset = MarkShape.Corner;
+        return node;
+    }
+
+    private static unsafe void PlaceMarkPiece(AtkNineGridNode* piece, float x, float y, float width, float height, uint colour, byte alpha)
+    {
+        AtkResNode* node = &piece->AtkResNode;
+        node->SetPositionFloat(x, y);
+        node->SetWidth((ushort)width);
+        node->SetHeight((ushort)height);
+
+        // Add only, as on the cast bar: the picture is a shape, filled with exactly our colour.
+        node->MultiplyRed = 0;
+        node->MultiplyGreen = 0;
+        node->MultiplyBlue = 0;
+        node->AddRed = (short)(colour & 0xFFu);
+        node->AddGreen = (short)((colour >> 8) & 0xFFu);
+        node->AddBlue = (short)((colour >> 16) & 0xFFu);
+        node->Color.A = alpha;
+        node->NodeFlags |= NodeFlags.Visible;
+        node->DrawFlags |= 1u;
+    }
+
+    /// <summary>
+    /// The mark's own picture, in the form the game's nodes take their art: a parts list with
+    /// the edge first and the fill second. Null when it could not be made, said once.
+    /// </summary>
+    private static unsafe AtkUldPartsList* MarkArt()
+    {
+        if (s_markArt != 0 || s_markArtFailed)
+        {
+            return (AtkUldPartsList*)s_markArt;
+        }
+
+        try
+        {
+            nint texture = Services.Textures.ConvertToKernelTexture(
+                Services.Textures.CreateFromRaw(
+                    Dalamud.Interface.Textures.RawImageSpecification.Rgba32(MarkShape.Width, MarkShape.Height),
+                    MarkShape.Pixels(),
+                    "WispUI party mark"));
+
+            if (texture == 0)
+            {
+                throw new InvalidOperationException("The game made no texture.");
+            }
+
+            var asset = (AtkUldAsset*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldAsset));
+            var parts = (AtkUldPart*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(2, (nuint)sizeof(AtkUldPart));
+            var list = (AtkUldPartsList*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldPartsList));
+
+            asset->Id = 1u;
+            asset->AtkTexture.Ctor();
+            asset->AtkTexture.KernelTexture = (FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture*)texture;
+            asset->AtkTexture.TextureType = TextureType.KernelTexture;
+
+            for (int i = 0; i < 2; i++)
+            {
+                parts[i].UldAsset = asset;
+                parts[i].U = (ushort)(MarkShape.Margin + (i * MarkShape.Step));
+                parts[i].V = MarkShape.Margin;
+                parts[i].Width = MarkShape.Side;
+                parts[i].Height = MarkShape.Side;
+            }
+
+            list->Id = 1u;
+            list->PartCount = 2u;
+            list->Parts = parts;
+            s_markArt = (nint)list;
+        }
+        catch (Exception e)
+        {
+            s_markArtFailed = true;
+            Services.Log.Warning(e, "The party list marks could not be made; the list stays unmarked.");
+        }
+
+        return (AtkUldPartsList*)s_markArt;
     }
 
     /// <summary>
@@ -1445,19 +1562,24 @@ internal static class NativeUi
         if (list is null || (nint)list != owner)
         {
             Array.Clear(s_partyMarks);
+            Array.Clear(s_partyEdges);
             return;
         }
 
         for (int row = 0; row < PartyRows; row++)
         {
             var mark = (AtkNineGridNode*)s_partyMarks[row];
+            var edge = (AtkNineGridNode*)s_partyEdges[row];
             s_partyMarks[row] = 0;
+            s_partyEdges[row] = 0;
 
-            if (mark is null)
+            // Made and taken out together, so one without the other does not happen.
+            if (mark is null || edge is null)
             {
                 continue;
             }
 
+            Unlink(&edge->AtkResNode);
             Unlink(&mark->AtkResNode);
 
             AtkComponentBase* component = PartyRow(list, row)->PartyMemberComponent;
@@ -1466,6 +1588,7 @@ internal static class NativeUi
                 component->UldManager.UpdateDrawNodeList();
             }
 
+            FreeNineGrid(edge);
             FreeNineGrid(mark);
         }
     }
