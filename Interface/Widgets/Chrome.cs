@@ -186,14 +186,57 @@ internal static class Chrome
         dl.AddRectFilled(new Vector2(x0, y), new Vector2(x1, y + Tokens.Line(1f)), colour);
 
     /// <summary>
-    /// The three-pixel divider measured off the game — dark, surface, light — fading out at
-    /// both ends. This is the only rule that separates the window's big regions; anything
+    /// The divider of the game's own windows, running out at both ends. This is the only rule that separates the window's big regions; anything
     /// finer uses <see cref="Hairline"/>. Returns the height it used.
     /// </summary>
-    public static float Rule(ImDrawListPtr dl, float x0, float x1, float y)
+    public static float Rule(ImDrawListPtr dl, float x0, float x1, float y, float alpha = 1f)
     {
-        Rule(dl, x0, x1, y, Tokens.Line(1f), Tokens.Metric.TitleRuleFade);
-        return Tokens.Metric.TitleRuleHeight;
+        float height = Tokens.Metric.TitleRuleHeight;
+
+        // The game's own line; ours stands in for the frame or two before its file is there.
+        if (!GameArt.Stretched(dl, GameArt.Line, new Vector2(x0, y), new Vector2(x1, y + height), Tokens.Col.Faded(White, alpha)))
+        {
+            Rule(dl, x0, x1, y, Tokens.Line(1f), Tokens.Metric.TitleRuleFade);
+        }
+
+        return height;
+    }
+
+    /// <summary>
+    /// The strip behind an entry of the menu or of a list: square in front with a small curve,
+    /// running out to the right. The colours are the game's own, and so is the split — the
+    /// theme's colour under the pointer, gold on the entry that is picked (Florian, 2026-12-28).
+    /// </summary>
+    public static void Strip(ImDrawListPtr dl, Vector2 min, Vector2 max, bool picked)
+    {
+        uint colour = picked ? Tokens.Col.StripPick : Tokens.Col.StripHover;
+        float full = MathF.Round(min.X + ((max.X - min.X) * StripFull));
+
+        dl.AddRectFilled(min, new Vector2(full, max.Y), colour, Tokens.Radius.Strip, ImDrawFlags.RoundCornersLeft);
+
+        uint clear = colour & 0x00FFFFFFu;
+        dl.AddRectFilledMultiColor(new Vector2(full, min.Y), max, colour, clear, clear, colour);
+    }
+
+    /// <summary>How much of a strip stands at full strength before it starts to run out.</summary>
+    private const float StripFull = 0.45f;
+
+    /// <summary>
+    /// Text on a piece of the game's art, with a thin line round it where the art is too light
+    /// for the letters alone. <paramref name="edge"/> is clear on the themes that need none.
+    /// </summary>
+    public static void ArtText(ImDrawListPtr dl, Ink.Role role, Vector2 at, uint ink, uint edge, string text)
+    {
+        if ((edge & 0xFF000000u) != 0u)
+        {
+            float line = Tokens.Line(1f);
+            Ink.Draw(dl, role, at + new Vector2(-line, 0f), edge, text);
+            Ink.Draw(dl, role, at + new Vector2(line, 0f), edge, text);
+            Ink.Draw(dl, role, at + new Vector2(0f, -line), edge, text);
+            Ink.Draw(dl, role, at + new Vector2(0f, line), edge, text);
+        }
+
+        Ink.Draw(dl, role, at, ink, text);
     }
 
     /// <summary>
@@ -328,7 +371,8 @@ internal static class Chrome
     }
 
     /// <summary>
-    /// One row of the navigation tree. Selected rows carry the gold edge on the left.
+    /// One row of the navigation tree: the game's icon and the name, on a strip when it is
+    /// picked or under the pointer.
     /// <para>
     /// The tree lists only what is built and works (Florian, 2026-09-22). It used to carry
     /// modules still to come, dimmed with a "Soon" pill; a promise in the navigation is a
@@ -340,7 +384,8 @@ internal static class Chrome
     /// Dimmed, and still clickable, because clicking it is how the player finds out what it
     /// is waiting for (§5.1a).
     /// </param>
-    public static bool NavItem(string id, string label, float x, float y, float width, bool selected, bool muted = false)
+    /// <param name="icon">The game icon in front of the name. The icons keep their colours in every theme.</param>
+    public static bool NavItem(string id, string label, uint icon, float x, float y, float width, bool selected, bool muted = false)
     {
         float height = Tokens.Metric.NavItemHeight;
         Vector2 min = new(x, y);
@@ -353,32 +398,47 @@ internal static class Chrome
         bool clicked = ImGui.IsItemClicked();
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
-        if (selected)
+        if (selected || hovered)
         {
-            dl.AddRectFilled(min, max, Tokens.Col.NavSelected);
-            dl.AddRectFilled(min, new Vector2(x + Tokens.Metric.NavAccent, max.Y), Tokens.Col.Gold);
-        }
-        else if (hovered)
-        {
-            dl.AddRectFilled(min, max, Tokens.Col.NavHover);
+            float air = Tokens.Metric.NavStripAir;
+            Strip(dl, new Vector2(x + Tokens.Metric.NavStripInset, y + air), new Vector2(max.X, max.Y - air), selected);
         }
 
-        uint ink = selected ? Tokens.Col.GoldHi
+        uint ink = selected ? Tokens.Col.StripInk
+            : muted ? Tokens.Col.Faded(Tokens.Col.InkDim, Tokens.Col.MutedAlpha)
             : hovered ? Tokens.Col.Ink
-            : muted ? Tokens.Col.InkFaint
             : Tokens.Col.InkDim;
-        Ink.Draw(dl, Ink.Role.Body, new Vector2(x + Tokens.Metric.NavIndent, CenterY(y, height, Ink.Role.Body)), ink, label);
+
+        float side = Tokens.Metric.NavIcon;
+        Vector2 iconMin = new(MathF.Round(x + Tokens.Metric.NavIndent), MathF.Round(y + ((height - side) * 0.5f)));
+        ImTextureID picture = Data.Icons.Handle(icon);
+
+        if (picture != default)
+        {
+            dl.AddImageRounded(
+                picture,
+                iconMin,
+                iconMin + new Vector2(side, side),
+                Vector2.Zero,
+                Vector2.One,
+                Tokens.Col.Faded(White, muted && !selected ? Tokens.Col.MutedAlpha : 1f),
+                Tokens.Radius.Strip);
+        }
+
+        float textX = iconMin.X + side + Tokens.Metric.NavIconGap;
+        Ink.Draw(dl, Ink.Role.Body, new Vector2(textX, CenterY(y, height, Ink.Role.Body)), ink, label);
 
         return clicked;
     }
 
     /// <summary>Measures how wide a tab needs to be, so a row of them can be laid out first.</summary>
-    public static float MeasureTab(string label) =>
-        MathF.Round(Ink.Measure(Ink.Role.Body, label).X + (Tokens.Metric.TabPaddingX * 2f));
+    public static float MeasureTab(string label) => MathF.Max(
+        Tokens.Metric.TabMinWidth,
+        MathF.Round(Ink.Measure(Ink.Role.Body, label).X + (Tokens.Metric.TabPaddingX * 2f)));
 
     /// <summary>
-    /// One tab, drawn as a free-standing chip rather than a folder tab attached to a line.
-    /// The selected chip is filled; the others are just text until you hover them.
+    /// One tab, in the game's own art: dark with a yellow mark for the one that is open. A
+    /// drawn chip stands in until the file is loaded.
     /// </summary>
     public static bool Tab(string id, string label, float x, float y, float width, bool selected)
     {
@@ -395,14 +455,17 @@ internal static class Chrome
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
         float radius = Tokens.Radius.Control;
 
-        // Clear Blue wears the game's own tab, both states of it: the shape is the game's
-        // (three drawn versions missed it). Text is the near-white the game letters it in.
-        if (WindowSkin.ClearBlue
-            && GameArt.Stretched(dl, selected ? GameArt.TabOn : GameArt.TabOff, min, max))
+        if (GameArt.Stretched(dl, selected ? GameArt.TabOn : GameArt.TabOff, min, max))
         {
-            uint blueInk = selected || hovered ? Tokens.Col.Heading : Tokens.Col.Ink;
-            float blueX = MathF.Round(x + ((width - Ink.Measure(Ink.Role.Body, label).X) * 0.5f));
-            Ink.Draw(dl, Ink.Role.Body, new Vector2(blueX, CenterY(y, height, Ink.Role.Body)), blueInk, label);
+            float artX = MathF.Round(x + ((width - Ink.Measure(Ink.Role.Body, label).X) * 0.5f));
+            float artY = CenterY(y, height, Ink.Role.Body) - Tokens.Metric.TabTextLift;
+            ArtText(
+                dl,
+                Ink.Role.Body,
+                new Vector2(artX, artY),
+                selected || hovered ? Tokens.Col.InkOnArt : Tokens.Col.InkOnArtRest,
+                Tokens.Col.ArtInkEdge,
+                label);
             return clicked;
         }
 
@@ -426,16 +489,17 @@ internal static class Chrome
     }
 
     /// <summary>Measures a button, so a right-aligned row can be laid out before drawing.</summary>
-    public static float MeasureButton(string label) =>
-        MathF.Round(Ink.Measure(Ink.Role.Body, label).X + (Tokens.Metric.ButtonPaddingX * 2f));
+    public static float MeasureButton(string label) => MathF.Max(
+        Tokens.Metric.ButtonMinWidth,
+        MathF.Round(Ink.Measure(Ink.Role.Body, label).X + (Tokens.Metric.ButtonPaddingX * 2f)));
 
     /// <summary>
     /// A standard button. A disabled one still answers a hover, because a disabled control
     /// owes the user a reason. Pass it in <paramref name="disabledReason"/>.
     /// </summary>
     /// <param name="primary">
-    /// Marks the one button in a group that finishes the job — it carries the gold edge that
-    /// a hovered button otherwise gets. At most one per group, or the emphasis says nothing.
+    /// Marks the one button in a group that finishes the job — it is lettered in gold. At most
+    /// one per group, or the emphasis says nothing.
     /// </param>
     public static bool Button(
         string id,
@@ -457,31 +521,7 @@ internal static class Chrome
         ShowHand(hovered && enabled);
         bool clicked = enabled && ImGui.IsItemClicked();
 
-        float alpha = enabled ? 1f : Tokens.Col.DisabledAlpha;
-        ImDrawListPtr dl = ImGui.GetWindowDrawList();
-
-        // Clear Blue wears the game's own button; a disabled one is the same art, faded.
-        if (!(WindowSkin.ClearBlue && GameArt.Stretched(dl, GameArt.Button, min, max, Tokens.Col.Faded(0xFFFFFFFFu, alpha))))
-        {
-            VerticalFill(
-                dl,
-                min,
-                max,
-                Tokens.Col.Faded(Tokens.Col.ButtonTop, alpha),
-                Tokens.Col.Faded(Tokens.Col.ButtonBottom, alpha),
-                Tokens.Radius.Control);
-
-            uint edge = enabled && (hovered || primary) ? Tokens.Col.GoldDim : Tokens.Col.ControlEdge;
-            dl.AddRect(min, max, Tokens.Col.Faded(edge, alpha), Tokens.Radius.Control, ImDrawFlags.RoundCornersAll, Tokens.Line(1f));
-        }
-
-        uint ink = enabled && (hovered || primary) ? Tokens.Col.GoldHi : Tokens.Col.Ink;
-        Ink.Draw(
-            dl,
-            Ink.Role.Body,
-            new Vector2(x + Tokens.Metric.ButtonPaddingX, CenterY(y, height, Ink.Role.Body)),
-            Tokens.Col.Faded(ink, alpha),
-            label);
+        PaintButton(ImGui.GetWindowDrawList(), min, max, label, hovered && enabled, primary, enabled ? 1f : Tokens.Col.DisabledAlpha);
 
         if (!enabled && disabledReason is not null)
         {
@@ -489,6 +529,81 @@ internal static class Chrome
         }
 
         return clicked;
+    }
+
+    /// <summary>
+    /// A button at a width of the caller's choosing that can also be on: edit mode, at the foot
+    /// of the menu. While it is on it wears the gold face, like every other choice that holds.
+    /// </summary>
+    public static bool WideButton(string id, string label, float x, float y, float width, bool on)
+    {
+        float height = Tokens.Metric.ButtonHeight;
+        Vector2 min = new(x, y);
+        Vector2 max = new(x + width, y + height);
+
+        ImGui.SetCursorScreenPos(min);
+        ImGui.InvisibleButton(id, new Vector2(width, height));
+        bool hovered = ImGui.IsItemHovered();
+        ShowHand(hovered);
+        bool clicked = ImGui.IsItemClicked();
+
+        ImDrawListPtr dl = ImGui.GetWindowDrawList();
+
+        if (on && GameArt.Face(dl, min, max, true, Tokens.Scale))
+        {
+            Vector2 at = new(
+                MathF.Round(x + ((width - Ink.Measure(Ink.Role.Body, label).X) * 0.5f)),
+                CenterY(y, height, Ink.Role.Body));
+            ArtText(dl, Ink.Role.Body, at, Tokens.Col.InkOnArt, Tokens.Col.PickInkEdge, label);
+            return clicked;
+        }
+
+        PaintButton(dl, min, max, label, hovered, on, 1f);
+        return clicked;
+    }
+
+    /// <summary>
+    /// Paints a button without claiming a hit box: the game's own art, lightened under the
+    /// pointer, with the label in the middle of its face. The one button in the suite.
+    /// </summary>
+    private static void PaintButton(ImDrawListPtr dl, Vector2 min, Vector2 max, string label, bool hovered, bool primary, float alpha)
+    {
+        float width = max.X - min.X;
+        float height = max.Y - min.Y;
+        float lift = Tokens.Metric.ButtonTextLift;
+
+        if (GameArt.Stretched(dl, GameArt.Button, min, max, Tokens.Col.Faded(White, alpha)))
+        {
+            if (hovered)
+            {
+                float inset = Tokens.Metric.ButtonVeilInset;
+                Vector2 veilMin = new(min.X + inset, min.Y + lift);
+                Vector2 veilMax = new(max.X - inset, max.Y - inset - lift);
+                dl.AddRectFilled(veilMin, veilMax, Tokens.Col.HoverVeil, (veilMax.Y - veilMin.Y) * 0.5f);
+            }
+        }
+        else
+        {
+            lift = 0f;
+            VerticalFill(
+                dl,
+                min,
+                max,
+                Tokens.Col.Faded(Tokens.Col.ButtonTop, alpha),
+                Tokens.Col.Faded(Tokens.Col.ButtonBottom, alpha),
+                Tokens.Radius.Control);
+        }
+
+        uint edge = Tokens.Col.ArtInkEdge;
+        ArtText(
+            dl,
+            Ink.Role.Body,
+            new Vector2(
+                MathF.Round(min.X + ((width - Ink.Measure(Ink.Role.Body, label).X) * 0.5f)),
+                CenterY(min.Y, height, Ink.Role.Body) - lift),
+            Tokens.Col.Faded(primary ? Tokens.Col.PrimaryOnArt : Tokens.Col.InkOnArt, alpha),
+            Tokens.Col.Softer(edge, alpha),
+            label);
     }
 
     /// <summary>The per-module on/off switch that sits at the left of every module header.</summary>
@@ -520,11 +635,11 @@ internal static class Chrome
         Vector2 max = new(x + width, y + height);
         float radius = height * 0.5f;
 
-        dl.AddRectFilled(min, max, Tokens.Col.Faded(value ? Tokens.Col.GoldSwitchTrack : Tokens.Col.Input, alpha), radius);
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(value ? Tokens.Col.GoldSwitchTrack : Tokens.Col.SwitchTrack, alpha), radius);
         dl.AddRect(
             min,
             max,
-            Tokens.Col.Faded(value ? Tokens.Col.GoldDim : Tokens.Col.ControlEdge, alpha),
+            Tokens.Col.Faded(value ? Tokens.Col.GoldDim : Tokens.Col.SwitchEdge, alpha),
             radius,
             ImDrawFlags.RoundCornersAll,
             Tokens.Line(1f));
@@ -535,7 +650,7 @@ internal static class Chrome
         dl.AddRectFilled(
             new Vector2(knobX, min.Y + inset),
             new Vector2(knobX + knob, min.Y + inset + knob),
-            Tokens.Col.Faded(value ? Tokens.Col.GoldHi : Tokens.Col.InkFaint, alpha),
+            Tokens.Col.Faded(value ? Tokens.Col.GoldHi : Tokens.Col.SwitchKnob, alpha),
             knob * 0.5f);
     }
 
@@ -545,10 +660,10 @@ internal static class Chrome
         float box = Tokens.Metric.CheckBox;
         Vector2 max = new(min.X + box, min.Y + box);
 
-        // Clear Blue wears the game's own box and tick: the gold tick is the game's, drawn
-        // over the empty box exactly as the game layers them.
+        // The game's own box and tick: the gold tick is drawn over the empty box, exactly as
+        // the game layers them.
         uint art = Tokens.Col.Faded(0xFFFFFFFFu, alpha);
-        if (WindowSkin.ClearBlue && GameArt.Image(dl, GameArt.CheckBox, min, max, art))
+        if (GameArt.Image(dl, GameArt.CheckBox, min, max, art))
         {
             if (value)
             {
@@ -711,13 +826,9 @@ internal static class Chrome
 
         if (hovered)
         {
-            // The band runs the full width of the row including its padding, so the pointer
+            // The strip runs the full width of the row including its padding, so the pointer
             // marks a line of the list rather than a box inside it.
-            dl.AddRectFilled(
-                new Vector2(x - pad, y),
-                new Vector2(x + width + pad, y + height),
-                Tokens.Col.NavHover,
-                Tokens.Radius.Small);
+            Strip(dl, new Vector2(x - pad, y), new Vector2(x + width + pad, y + height), false);
         }
 
         Ink.Draw(
@@ -788,15 +899,12 @@ internal static class Chrome
         Vector2 min = new(MathF.Round(x), MathF.Round(y));
         Vector2 max = new(min.X + controlWidth, min.Y + height);
 
-        dl.AddRectFilled(min, max, Tokens.Col.Input, Tokens.Radius.Control, ImDrawFlags.RoundCornersAll);
-
         // One id scope per strip, and the segments inside it are told apart by number rather
         // than by a built-up string: an id per frame per segment would be an allocation in a
         // path that runs every frame.
         ImGui.PushID(id);
 
         int clicked = -1;
-        float accent = Tokens.Metric.NavAccent;
 
         for (int i = 0; i < options.Length; i++)
         {
@@ -819,49 +927,33 @@ internal static class Chrome
 
             ImGui.PopID();
 
-            // Rounded only where the segment is an end of the strip: the outer corners follow
-            // the strip's own curve, the corners between two choices stay square.
-            ImDrawFlags corners = ImDrawFlags.RoundCornersNone;
-
-            if (i == 0)
-            {
-                corners |= ImDrawFlags.RoundCornersLeft;
-            }
-
-            if (i == options.Length - 1)
-            {
-                corners |= ImDrawFlags.RoundCornersRight;
-            }
-
             Vector2 faceMin = new(left, min.Y);
             Vector2 faceMax = new(right, max.Y);
 
-            if (selected)
+            // The game's toggle: the theme's face at rest, the gold one for the choice that is
+            // on. A flat fill stands in until the file is loaded.
+            if (!GameArt.Segment(dl, faceMin, faceMax, selected, i == 0, i == options.Length - 1))
             {
-                // 🔴 The gold line is the face's own bottom edge, not a bar laid under it: the
-                // face is filled gold, and its surface drawn over it one line shorter. A
-                // straight bar clipped to the strip stood out square past the rounded end
-                // (Florian, 2026-09-25); this way it runs up the curve with the corner.
-                dl.AddRectFilled(faceMin, faceMax, Tokens.Col.Gold, Tokens.Radius.Control, corners);
-                dl.AddRectFilled(faceMin, new Vector2(right, max.Y - accent), Tokens.Col.Control, Tokens.Radius.Control, corners);
+                dl.AddRectFilled(faceMin, faceMax, selected ? Tokens.Col.ControlEdge : Tokens.Col.Control);
             }
-            else if (hovered)
+
+            if (hovered && !selected)
             {
-                dl.AddRectFilled(faceMin, faceMax, Tokens.Col.Control2, Tokens.Radius.Control, corners);
+                float line = Tokens.Line(1f);
+                dl.AddRectFilled(faceMin + new Vector2(line, line), faceMax - new Vector2(line, line), Tokens.Col.HoverVeil, Tokens.Radius.Strip);
             }
 
             Vector2 text = Ink.Measure(Ink.Role.Body, options[i]);
-            Ink.Draw(
+            ArtText(
                 dl,
                 Ink.Role.Body,
                 new Vector2(MathF.Round(left + ((right - left - text.X) * 0.5f)), CenterY(y, height, Ink.Role.Body)),
-                selected ? Tokens.Col.Ink : Tokens.Col.InkDim,
+                selected || hovered ? Tokens.Col.InkOnArt : Tokens.Col.InkOnArtRest,
+                selected ? Tokens.Col.PickInkEdge : Tokens.Col.ArtInkEdge,
                 options[i]);
         }
 
         ImGui.PopID();
-
-        dl.AddRect(min, max, Tokens.Col.ControlEdge, Tokens.Radius.Control, ImDrawFlags.RoundCornersAll, Tokens.Line(1f));
 
         if (clicked < 0)
         {
@@ -1088,8 +1180,7 @@ internal static class Chrome
             // Held back from the frame on both sides. A rule that runs into the border cuts
             // the group into two stacked boxes; inset, it divides one object.
             float ruleY = MathF.Round(contentY + Tokens.Metric.GroupHeadGap);
-            Hairline(dl, left, right, ruleY, Tokens.Col.Faded(Tokens.Col.Hairline, alpha));
-            contentY = ruleY + Tokens.Line(1f) + Tokens.Metric.GroupRuleGap;
+            contentY = ruleY + Rule(dl, left, right, ruleY, alpha) + Tokens.Metric.GroupRuleGap;
         }
 
         // Blocks input to everything the caller draws next. The veil that goes with it is
@@ -1314,7 +1405,7 @@ internal static class Chrome
     private static void Surface(ImDrawListPtr dl, in GroupScope scope, float bottom) => dl.AddRectFilled(
         new Vector2(scope.X, scope.Y),
         new Vector2(scope.X + scope.Width, bottom),
-        Tokens.Col.GroupBg,
+        Tokens.Col.Card,
         Tokens.Radius.Group,
         ImDrawFlags.RoundCornersAll);
 
@@ -1415,7 +1506,7 @@ internal static class Chrome
         ShowHand(hovered);
         bool clicked = ImGui.IsItemClicked();
 
-        uint ink = hovered ? Tokens.Col.GoldHi : Tokens.Col.InkDim;
+        uint ink = hovered ? Tokens.Col.InkAccent : Tokens.Col.InkDim;
         float cx = MathF.Round(x + (size * 0.5f));
         float cy = MathF.Round(y + (line * 0.5f));
         float half = MathF.Round(size * 0.35f);
@@ -1572,7 +1663,7 @@ internal static class Chrome
         if (!editing)
         {
             float valueX = MathF.Round(rowX + rowWidth - Ink.Measure(Ink.Role.Body, valueText).X);
-            Ink.Draw(dl, Ink.Role.Body, new Vector2(valueX, CenterY(y, RowHeight(), Ink.Role.Body)), Tokens.Col.GoldHi, valueText);
+            Ink.Draw(dl, Ink.Role.Body, new Vector2(valueX, CenterY(y, RowHeight(), Ink.Role.Body)), Tokens.Col.Ink, valueText);
         }
 
         // The track sits in the control column, less the room the value took.
@@ -1621,9 +1712,9 @@ internal static class Chrome
         Vector2 trackMax = new(x + width, trackTop + trackHeight);
         float trackRadius = trackHeight * 0.5f;
 
-        // Clear Blue wears the game's own slider: its track, its fill and its knob, at the
-        // sizes the game draws them, centred on the same line as the grey one.
-        if (!(WindowSkin.ClearBlue && PaintGameSlider(dl, x, width, trackTop + (trackHeight * 0.5f), grabCenterX, fraction)))
+        // The game's own slider: its track, its fill and its knob, at the sizes the game draws
+        // them. The drawn one stands in until the file is loaded.
+        if (!PaintGameSlider(dl, x, width, trackTop + (trackHeight * 0.5f), grabCenterX, fraction))
         {
             dl.AddRectFilled(trackMin, trackMax, Tokens.Col.SliderTrackBg, trackRadius);
             if (fraction > 0f)
@@ -1725,7 +1816,7 @@ internal static class Chrome
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(Tokens.Space.Sm, pad));
             ImGui.PushStyleColor(ImGuiCol.FrameBg, Tokens.Col.Input);
             ImGui.PushStyleColor(ImGuiCol.Border, Tokens.Col.ControlEdge);
-            ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.GoldHi);
+            ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.InkAccent);
             Ink.Push(Ink.Role.Body);
 
             bool submitted = ImGui.InputText(
@@ -1764,7 +1855,7 @@ internal static class Chrome
                 // A hairline under the number, which is the whole invitation it needs: a box
                 // drawn round it would read as a field standing empty beside every slider.
                 float line = MathF.Round(y + ((height + Ink.LineHeight(Ink.Role.Body)) * 0.5f) + Tokens.Space.Xs);
-                Hairline(dl, MathF.Round(x + width - textWidth), x + width, line, Tokens.Col.GoldDim);
+                Hairline(dl, MathF.Round(x + width - textWidth), x + width, line, Tokens.Col.Accent);
             }
 
             if (ImGui.IsItemClicked())
@@ -1799,9 +1890,9 @@ internal static class Chrome
     /// </summary>
     /// <param name="step">The smallest move the value may make, or zero for a smooth one.</param>
     /// <summary>
-    /// The game's own slider, for Clear Blue: track across the whole width, fill up to the
-    /// knob, knob on top — each at the game's own height scaled by the suite scale.
-    /// False while the art is not loaded yet, so the caller draws the grey one for that frame.
+    /// The game's own slider: track across the whole width, fill up to the knob, knob on top —
+    /// each at the game's own height scaled by the suite scale. False while the art is not
+    /// loaded yet, so the caller draws its own for that frame.
     /// </summary>
     private static bool PaintGameSlider(ImDrawListPtr dl, float x, float width, float centreY, float grabX, float fraction)
     {
@@ -1892,8 +1983,8 @@ internal static class Chrome
     }
 
     /// <summary>
-    /// The close glyph in the title bar. Drawn as two lines rather than typed as a character,
-    /// so it never depends on a glyph being present in the game font.
+    /// The game's close button. The cross that stands in until its file is loaded is two lines
+    /// rather than a character, so it never depends on a glyph being in the game font.
     /// </summary>
     public static bool CloseButton(string id, float x, float y)
     {
@@ -1908,16 +1999,13 @@ internal static class Chrome
         bool clicked = ImGui.IsItemClicked();
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
-        dl.AddRectFilled(min, max, Tokens.Col.Control, Tokens.Radius.Control);
-        dl.AddRect(
-            min,
-            max,
-            hovered ? Tokens.Col.Gold : Tokens.Col.EdgeDim,
-            Tokens.Radius.Control,
-            ImDrawFlags.RoundCornersAll,
-            Tokens.Line(1f));
 
-        uint ink = hovered ? Tokens.Col.GoldHi : Tokens.Col.InkDim;
+        if (GameArt.Image(dl, GameArt.Close, min, max, hovered ? White : Tokens.Col.IconRest))
+        {
+            return clicked;
+        }
+
+        uint ink = hovered ? Tokens.Col.InkAccent : Tokens.Col.InkDim;
         float pad = MathF.Round(size * 0.3f);
         float thickness = Tokens.Line(1f);
         dl.AddLine(new Vector2(min.X + pad, min.Y + pad), new Vector2(max.X - pad, max.Y - pad), ink, thickness);
@@ -1948,14 +2036,14 @@ internal static class Chrome
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
         float radius = trackHeight * 0.5f;
-        dl.AddRectFilled(min, max, on ? Tokens.Col.GoldSwitchTrack : Tokens.Col.Control2, radius);
+        dl.AddRectFilled(min, max, on ? Tokens.Col.GoldSwitchTrack : Tokens.Col.SwitchTrack, radius);
 
         float knob = MathF.Round(radius - Tokens.Px(2f));
         float knobX = on ? max.X - radius : min.X + radius;
         dl.AddCircleFilled(
             new Vector2(knobX, MathF.Round(min.Y + radius)),
             knob,
-            on ? (hovered ? Tokens.Col.GoldHi : Tokens.Col.Gold) : Tokens.Col.InkFaint);
+            on ? (hovered ? Tokens.Col.GoldHi : Tokens.Col.Gold) : Tokens.Col.SwitchKnob);
 
         return clicked;
     }
@@ -1982,13 +2070,13 @@ internal static class Chrome
         ShowHand(hovered);
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
-        uint edge = on ? Tokens.Col.Gold : (hovered ? Tokens.Col.GoldDim : Tokens.Col.ControlEdge);
+        uint edge = on || hovered ? Tokens.Col.Accent : Tokens.Col.ControlEdge;
 
         dl.AddCircle(centre, radius, edge, 0, Tokens.Line(1f));
 
         if (on)
         {
-            dl.AddCircleFilled(centre, MathF.Max(1f, radius - Tokens.Px(3f)), Tokens.Col.Gold);
+            dl.AddCircleFilled(centre, MathF.Max(1f, radius - Tokens.Px(3f)), Tokens.Col.Accent);
         }
 
         if (tooltip is not null && hovered)
@@ -2041,7 +2129,7 @@ internal static class Chrome
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(Tokens.Space.Sm, pad));
         ImGui.PushStyleColor(ImGuiCol.FrameBg, Tokens.Col.Input);
         ImGui.PushStyleColor(ImGuiCol.Border, Tokens.Col.ControlEdge);
-        ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.GoldHi);
+        ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.InkAccent);
         Ink.Push(Ink.Role.Body);
 
         bool submitted = ImGui.InputText(
@@ -2141,7 +2229,7 @@ internal static class Chrome
                 LineIcons.RotateCcw,
                 at,
                 icon,
-                resetHovered ? Tokens.Col.GoldHi : Tokens.Col.InkDim);
+                resetHovered ? Tokens.Col.InkAccent : Tokens.Col.InkDim);
 
             if (resetClicked)
             {
@@ -2249,10 +2337,8 @@ internal static class Chrome
     public static bool PillButton(string id, string label, float x, float y, float heightOverride = 0f)
     {
         float height = heightOverride > 0f ? heightOverride : RowHeight();
-        float width = MathF.Round(Ink.Measure(Ink.Role.Body, label).X + (Tokens.Space.Lg * 2f));
-
         Vector2 min = new(MathF.Round(x), MathF.Round(y));
-        Vector2 max = new(min.X + width, min.Y + height);
+        Vector2 max = new(min.X + MeasureButton(label), min.Y + height);
 
         ImGui.SetCursorScreenPos(min);
         ImGui.InvisibleButton(id, max - min);
@@ -2260,26 +2346,7 @@ internal static class Chrome
         bool clicked = ImGui.IsItemClicked();
         ShowHand(hovered);
 
-        ImDrawListPtr dl = ImGui.GetWindowDrawList();
-        float radius = height * 0.5f;
-        dl.AddRectFilled(min, max, hovered ? Tokens.Col.Control : Tokens.Col.Control2, radius);
-        dl.AddRect(
-            min,
-            max,
-            hovered ? Tokens.Col.Gold : Tokens.Col.GoldDim,
-            radius,
-            ImDrawFlags.RoundCornersAll,
-            Tokens.Line(1f));
-
-        Vector2 size = Ink.Measure(Ink.Role.Body, label);
-        Ink.Draw(
-            dl,
-            Ink.Role.Body,
-            new Vector2(
-                MathF.Round(min.X + ((width - size.X) * 0.5f)),
-                CenterY(y, height, Ink.Role.Body)),
-            hovered ? Tokens.Col.GoldHi : Tokens.Col.Gold,
-            label);
+        PaintButton(ImGui.GetWindowDrawList(), min, max, label, hovered, false, 1f);
 
         return clicked;
     }

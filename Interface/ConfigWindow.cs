@@ -94,7 +94,7 @@ internal sealed class ConfigWindow : Window
         Strings.PreviewFull,
     };
 
-    private static readonly string[] PreviewCountIds = { "##wisp-pv1", "##wisp-pv4", "##wisp-pv8" };
+    private const string IdPreviewCount = "##wisp-preview-count";
 
     private static readonly string[] TabsGlobal = { Strings.TabBase, Strings.TabColours };
     private static readonly string[] TabsProfile = { Strings.TabBase };
@@ -125,15 +125,25 @@ internal sealed class ConfigWindow : Window
     /// The navigation tree. Suite-wide entries first, then a separator, then the HUD
     /// modules. Only what is built and works — no "coming soon" rows (Florian, 2026-09-22).
     /// </summary>
+    // The game's own icons out of its main menu, by id: system configuration, sharing settings,
+    // party members, the action Esuna, the sword of the duties, recommendations. The last three
+    // are the nearest fit; the game has none for what those screens do (Florian, 2026-12-28).
+    private const uint IconGlobal = 29;
+    private const uint IconProfile = 97;
+    private const uint IconParty = 17;
+    private const uint IconDispel = 884;
+    private const uint IconTracker = 16;
+    private const uint IconQuality = 25;
+
     private static readonly NavRow[] NavRows =
     {
-        new("##wisp-nav-global", Strings.NavGlobal, Screen.Global),
-        new("##wisp-nav-profile", Strings.NavProfile, Screen.Profile),
+        new("##wisp-nav-global", Strings.NavGlobal, IconGlobal, Screen.Global),
+        new("##wisp-nav-profile", Strings.NavProfile, IconProfile, Screen.Profile),
         NavRow.Separator(),
-        new("##wisp-nav-party", Strings.NavPartyFrames, Screen.PartyFrames),
-        new("##wisp-nav-dispel", Strings.NavQuickDispel, Screen.QuickDispel),
-        new("##wisp-nav-tracker", Strings.NavCombatTracker, Screen.CombatTracker),
-        new("##wisp-nav-qol", Strings.NavQualityOfLife, Screen.QualityOfLife),
+        new("##wisp-nav-party", Strings.NavPartyFrames, IconParty, Screen.PartyFrames),
+        new("##wisp-nav-dispel", Strings.NavQuickDispel, IconDispel, Screen.QuickDispel),
+        new("##wisp-nav-tracker", Strings.NavCombatTracker, IconTracker, Screen.CombatTracker),
+        new("##wisp-nav-qol", Strings.NavQualityOfLife, IconQuality, Screen.QualityOfLife),
     };
 
     private readonly Configuration m_config;
@@ -296,7 +306,10 @@ internal sealed class ConfigWindow : Window
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, Tokens.Radius.Window);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, Tokens.Col.Panel);
+
+        // Nothing of ImGui's own behind the art: the game's window has round corners, and a
+        // filled box under it stands out black at every one of them (Florian, 2026-12-28).
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, Transparent);
 
         // ImGui paints the resize grip after the window body, which would put it on top of
         // the gold edge in the corner. Made invisible rather than removed: resizing still
@@ -362,28 +375,24 @@ internal sealed class ConfigWindow : Window
         float titleHeight = Tokens.Metric.TitleBarHeight;
         float bodyTop = top + titleHeight;
 
-        // Painted over the whole window, frame inset included. If it stopped at the inset,
-        // the pixels the frame normally covers would show through whenever the window loses
-        // focus and the frame is not drawn. Rounded to the same radius as the frame: every
-        // surface inside has to stop at the curve, or the corner fills itself back in.
-        // Clear Blue's surface is not flat: it rises to a brighter blue at the foot, as the
-        // game's does. In grey the two ends are the same colour, so this is the flat fill.
-        Chrome.VerticalFill(
-            dl,
-            origin,
-            new Vector2(origin.X + size.X, origin.Y + size.Y),
-            Tokens.Col.Panel,
-            Tokens.Col.PanelBottom,
-            Tokens.Radius.Window);
+        // The game's own window, surface and edge in one. A list of ours that is open counts as
+        // the window still having the focus: it is part of it, and an edge that went dark
+        // whenever a list opened would read as the window having been left.
+        if (!WindowArt.Window(dl, origin, size, this.IsFocused || m_popupOpen))
+        {
+            // Not loaded yet: the flat surface for those frames.
+            Chrome.VerticalFill(
+                dl,
+                origin,
+                origin + size,
+                Tokens.Col.Panel,
+                Tokens.Col.PanelBottom,
+                Tokens.Radius.Window);
+        }
 
-        this.DrawTitleBar(dl, origin.X, origin.X + size.X, origin.Y, top, titleHeight);
+        this.DrawTitleBar(dl, left, right, top, titleHeight);
         this.DrawNav(dl, left, bodyTop, bottom);
         this.DrawModuleArea(dl, left + Tokens.Metric.NavWidth, right, bodyTop, bottom);
-
-        if (this.IsFocused)
-        {
-            DrawWindowEdge(dl, origin, size, Tokens.Line(1f), Tokens.Radius.Window);
-        }
     }
 
     private static string ReadVersion()
@@ -392,163 +401,6 @@ internal sealed class ConfigWindow : Window
         return version is null
             ? "0.0.0"
             : version.Major + "." + version.Minor + "." + version.Build;
-    }
-
-    /// <summary>
-    /// The window frame, rebuilt ring by ring from the pixels measured off the game's own:
-    /// four rings deep, with a different colour sequence on the top edge, the sides and the
-    /// bottom. Drawn only while the window has focus — the game drops its frames when a
-    /// window goes to the back.
-    /// <para>
-    /// Each ring is stroked as three paths: the top edge carrying both of its corner arcs,
-    /// the bottom edge carrying its own, and the two sides as straight lines between them. So
-    /// the corner takes the colour of the horizontal edge, and the measured sequence survives
-    /// the rounding intact — the game draws real artwork there, which no path reproduces, but
-    /// this is the same approximation the square version already made.
-    /// </para>
-    /// <para>
-    /// Strokes sit on half-pixel centres, because a one-pixel line centred on a whole
-    /// coordinate lands half in each neighbouring pixel. Along the arcs that cannot be helped:
-    /// four one-pixel rings blur into one another around a curve. FFXIV's own corners read
-    /// darker for the same reason.
-    /// </para>
-    /// <para>
-    /// Shared with the combat meter, which wears the same frame on the world. The ring width
-    /// and radius are handed in because the two live in different scales: the window grows
-    /// with the suite scale, the meter is measured in screen pixels.
-    /// </para>
-    /// </summary>
-    internal static void DrawWindowEdge(ImDrawListPtr dl, Vector2 origin, Vector2 size, float ring, float radius)
-    {
-        if (WindowSkin.ClearBlue)
-        {
-            DrawBlueEdge(dl, origin, size, ring);
-            return;
-        }
-
-        int rings = Tokens.Col.EdgeTop.Length;
-
-        for (int i = 0; i < rings; i++)
-        {
-            // Whole-pixel bounds, because the straight runs are filled rectangles rather than
-            // strokes: a one-pixel stroke is antialiased across two pixels, and four of them
-            // side by side average into one another — the near-white second ring ends up
-            // mixed into its dark neighbours and the whole edge reads dark and thin. Filled
-            // rectangles on whole pixels keep each ring its own colour, the way the game's
-            // frame is drawn.
-            float inset = i * ring;
-            float left = MathF.Round(origin.X + inset);
-            float right = MathF.Round(origin.X + size.X - inset);
-            float top = MathF.Round(origin.Y + inset);
-            float bottom = MathF.Round(origin.Y + size.Y - inset);
-            float r = MathF.Max(0f, radius - inset);
-
-            uint topColour = Tokens.Col.EdgeTop[i];
-            uint sideColour = Tokens.Col.EdgeSide[i];
-            uint bottomColour = Tokens.Col.EdgeBottom[i];
-
-            // The straight runs, each in its own colour.
-            dl.AddRectFilled(new Vector2(left + r, top), new Vector2(right - r, top + ring), topColour);
-            dl.AddRectFilled(new Vector2(left + r, bottom - ring), new Vector2(right - r, bottom), bottomColour);
-            dl.AddRectFilled(new Vector2(left, top + r), new Vector2(left + ring, bottom - r), sideColour);
-            dl.AddRectFilled(new Vector2(right - ring, top + r), new Vector2(right, bottom - r), sideColour);
-
-            if (r <= 0f)
-            {
-                continue;
-            }
-
-            // The arcs still have to be stroked, so they run down the middle of the ring band
-            // the rectangles just filled: half a pixel in, with the radius taken in to match.
-            float half = ring * 0.5f;
-            float arc = r - half;
-            left += half;
-            right -= half;
-            top += half;
-            bottom -= half;
-            r = arc;
-
-            // The corners carry one run into the next. Stroked as short segments with the
-            // colour walked across them, because a corner that simply swaps colours where the
-            // arc ends puts a visible step at the very place the eye follows the curve.
-            BlendedArc(dl, new Vector2(left + r, top + r), r, MathF.PI, MathF.PI * 1.5f, sideColour, topColour, ring);
-            BlendedArc(dl, new Vector2(right - r, top + r), r, MathF.PI * 1.5f, MathF.PI * 2f, topColour, sideColour, ring);
-            BlendedArc(dl, new Vector2(right - r, bottom - r), r, 0f, MathF.PI * 0.5f, sideColour, bottomColour, ring);
-            BlendedArc(dl, new Vector2(left + r, bottom - r), r, MathF.PI * 0.5f, MathF.PI, bottomColour, sideColour, ring);
-        }
-    }
-
-    /// <summary>
-    /// The Clear Blue edge, square like the game's: one dark ring, one bright blue ring, then
-    /// a glow that fades a few rings into the surface. Filled rectangles on whole pixels, for
-    /// the same reason as the grey frame.
-    /// </summary>
-    private static void DrawBlueEdge(ImDrawListPtr dl, Vector2 origin, Vector2 size, float ring)
-    {
-        for (int i = 0; i < BlueEdgeRings; i++)
-        {
-            float inset = i * ring;
-            float left = MathF.Round(origin.X + inset);
-            float right = MathF.Round(origin.X + size.X - inset);
-            float top = MathF.Round(origin.Y + inset);
-            float bottom = MathF.Round(origin.Y + size.Y - inset);
-
-            uint colour = i switch
-            {
-                0 => Tokens.Col.BlueEdgeOuter,
-                1 => Tokens.Col.BlueEdgeLight,
-
-                // The glow: strongest beside the bright line, gone by the last ring.
-                _ => Tokens.Col.Faded(Tokens.Col.BlueEdgeGlow, 1f - ((i - 1f) / (BlueEdgeRings - 1f))),
-            };
-
-            dl.AddRectFilled(new Vector2(left, top), new Vector2(right, top + ring), colour);
-            dl.AddRectFilled(new Vector2(left, bottom - ring), new Vector2(right, bottom), colour);
-            dl.AddRectFilled(new Vector2(left, top + ring), new Vector2(left + ring, bottom - ring), colour);
-            dl.AddRectFilled(new Vector2(right - ring, top + ring), new Vector2(right, bottom - ring), colour);
-        }
-    }
-
-    /// <summary>
-    /// How many one-pixel rings the Clear Blue edge takes, glow included. MEASURED: the glow
-    /// runs about six pixels in from the bright line.
-    /// </summary>
-    private const int BlueEdgeRings = 8;
-
-    /// <summary>
-    /// One quarter-circle whose colour walks from <paramref name="from"/> to
-    /// <paramref name="to"/>. Drawn segment by segment: a draw list strokes a path in a single
-    /// colour, and a single colour is exactly what leaves the seam at the corners.
-    /// </summary>
-    private static void BlendedArc(
-        ImDrawListPtr dl,
-        Vector2 centre,
-        float radius,
-        float from,
-        float to,
-        uint colourFrom,
-        uint colourTo,
-        float thickness)
-    {
-        // Enough segments that the arc reads as a curve at the radii we use, few enough that
-        // four rings on four corners stay a rounding error in the frame.
-        const int Segments = 8;
-
-        float step = (to - from) / Segments;
-        Vector2 previous = new(
-            centre.X + (MathF.Cos(from) * radius),
-            centre.Y + (MathF.Sin(from) * radius));
-
-        for (int s = 1; s <= Segments; s++)
-        {
-            float angle = from + (step * s);
-            Vector2 point = new(
-                centre.X + (MathF.Cos(angle) * radius),
-                centre.Y + (MathF.Sin(angle) * radius));
-
-            dl.AddLine(previous, point, Tokens.Col.Mix(colourFrom, colourTo, (s - 0.5f) / Segments), thickness);
-            previous = point;
-        }
     }
 
     internal static string ScreenLabel(Screen screen) => screen switch
@@ -588,35 +440,12 @@ internal sealed class ConfigWindow : Window
     }
 
     /// <summary>
-    /// The title bar. Its fill runs from the very top of the window rather than from inside
-    /// the frame inset: the bar is lighter than the surface, so leaving those few pixels to
-    /// the surface colour drew a dark line across the top whenever the window lost focus and
-    /// the frame that normally covers them was not there. The text still sits inside the inset.
+    /// The title bar: the name, the close button and the line that closes it off. The light at
+    /// its top is part of the window's own art.
     /// </summary>
-    private void DrawTitleBar(ImDrawListPtr dl, float outerLeft, float outerRight, float outerTop, float top, float height)
+    private void DrawTitleBar(ImDrawListPtr dl, float left, float right, float top, float height)
     {
-        Vector2 min = new(outerLeft, outerTop);
-        Vector2 max = new(outerRight, top + height);
-        float left = outerLeft + Tokens.Metric.WindowBorder;
-        float right = outerRight - Tokens.Metric.WindowBorder;
-
-        // Lit at the very top and fading down into the surface colour, as measured. Its own
-        // top corners are rounded to the window radius, since it reaches the window edge.
-        Chrome.VerticalFill(
-            dl,
-            min,
-            max,
-            Tokens.Col.TitleBarTop,
-            Tokens.Col.TitleBar,
-            Tokens.Radius.Window,
-            ImDrawFlags.RoundCornersTop,
-
-            // Clear Blue's title bar is a gradient top to bottom, not a lit edge that runs out.
-            WindowSkin.ClearBlue ? 0f : Tokens.Metric.TitleBarFade);
-
-        // The three-pixel rule that closes the title bar: dark, surface, light. It fades out
-        // towards the corners rather than running into the frame.
-        Chrome.Rule(dl, left, right, max.Y - Tokens.Metric.TitleRuleHeight);
+        Chrome.Rule(dl, left, right, top + height - Tokens.Metric.TitleRuleHeight);
 
         // Just the product name. The screen you are on is named by the header below, and
         // saying it twice only makes the title bar busier.
@@ -635,15 +464,11 @@ internal sealed class ConfigWindow : Window
         float width = Tokens.Metric.NavWidth;
         float right = left + width;
 
-        // The rail reaches the bottom-left of the window, so that corner follows the curve —
-        // what is left of the window radius once the frame has taken its four pixels.
-        dl.AddRectFilled(
-            new Vector2(left, top),
-            new Vector2(right, bottom),
-            Tokens.Col.Rail,
-            Tokens.Radius.WindowInner,
-            ImDrawFlags.RoundCornersBottomLeft);
-        dl.AddRectFilled(new Vector2(right - Tokens.Line(1f), top), new Vector2(right, bottom), Tokens.Col.EdgeDim);
+        // The golden line the game puts beside a menu, on the seam between menu and page.
+        GameArt.Divider(dl, right, top + Tokens.Space.Sm, bottom - Tokens.Space.Md, Tokens.Scale);
+
+        float rowLeft = left + Tokens.Space.Sm;
+        float rowWidth = width - Tokens.Space.Sm - Tokens.Space.Md;
 
         float y = top + Tokens.Space.Md;
         foreach (NavRow row in NavRows)
@@ -664,7 +489,7 @@ internal sealed class ConfigWindow : Window
             }
 
             bool muted = row.Target == Screen.CombatTracker && m_meter.Iinact == Hud.CombatTracker.IinactState.Missing;
-            if (Chrome.NavItem(row.Id, row.Label, left, y, width - Tokens.Line(1f), selected, muted))
+            if (Chrome.NavItem(row.Id, row.Label, row.Icon, rowLeft, y, rowWidth, selected, muted))
             {
                 m_screen = row.Target;
             }
@@ -691,23 +516,17 @@ internal sealed class ConfigWindow : Window
             m_versionChip);
 
         y -= Tokens.Metric.NavButtonHeight + pad;
-        this.DrawEditModeButton(dl, innerLeft, y, innerRight - innerLeft);
+        this.DrawEditModeButton(innerLeft, y, innerRight - innerLeft);
 
         y -= NewsCardHeight() + pad;
         this.DrawNewsCard(dl, innerLeft, y, innerRight - innerLeft);
     }
 
-    private void DrawEditModeButton(ImDrawListPtr dl, float x, float y, float width)
+    private void DrawEditModeButton(float x, float y, float width)
     {
-        float height = Tokens.Metric.NavButtonHeight;
-        Vector2 min = new(x, y);
-        Vector2 max = new(x + width, y + height);
+        bool active = EditMode.IsActive;
 
-        ImGui.SetCursorScreenPos(min);
-        ImGui.InvisibleButton(IdEditMode, new Vector2(width, height));
-        bool hovered = ImGui.IsItemHovered();
-        Chrome.ShowHand(hovered);
-        if (ImGui.IsItemClicked())
+        if (Chrome.WideButton(IdEditMode, active ? Strings.EditModeOn : Strings.EditMode, x, y, width, active))
         {
             EditMode.Toggle();
 
@@ -721,33 +540,6 @@ internal sealed class ConfigWindow : Window
                 this.IsOpen = false;
             }
         }
-
-        // While it is on the button carries the accent, the way a switch that is doing
-        // something does. It is the one control here that changes what the world looks like.
-        bool active = EditMode.IsActive;
-        Chrome.VerticalFill(
-            dl,
-            min,
-            max,
-            active ? Tokens.Col.Gold : hovered ? Tokens.Col.ButtonTop : Tokens.Col.Control,
-            active ? Tokens.Col.GoldDim : hovered ? Tokens.Col.ButtonBottom : Tokens.Col.Control2,
-            Tokens.Radius.Control);
-        dl.AddRect(
-            min,
-            max,
-            active ? Tokens.Col.GoldHi : Tokens.Col.ControlEdge,
-            Tokens.Radius.Control,
-            ImDrawFlags.RoundCornersAll,
-            Tokens.Line(1f));
-
-        string label = active ? Strings.EditModeOn : Strings.EditMode;
-        float textX = MathF.Round(x + ((width - Ink.Measure(Ink.Role.Body, label).X) * 0.5f));
-        Ink.Draw(
-            dl,
-            Ink.Role.Body,
-            new Vector2(textX, Chrome.CenterY(y, height, Ink.Role.Body)),
-            active ? Tokens.Col.InkOnGold : Tokens.Col.Ink,
-            label);
 
         Chrome.TooltipOnHover(Strings.EditModeHint);
     }
@@ -794,7 +586,7 @@ internal sealed class ConfigWindow : Window
         dl.AddRect(
             min,
             max,
-            hovered ? Tokens.Col.GoldDim : Tokens.Col.NavCardEdge,
+            hovered ? Tokens.Col.Accent : Tokens.Col.NavCardEdge,
             Tokens.Radius.Control,
             ImDrawFlags.RoundCornersAll,
             Tokens.Line(1f));
@@ -880,7 +672,13 @@ internal sealed class ConfigWindow : Window
     private void DrawModuleArea(ImDrawListPtr dl, float left, float right, float top, float bottom)
     {
         float y = this.DrawTabs(dl, left, right, top);
-        y += Chrome.Rule(dl, left, right, y);
+
+        // The line belongs to the tabs. On a page without any it would lie straight under the
+        // one that closes the title bar and read as a line drawn twice.
+        if (y > top)
+        {
+            y += Chrome.Rule(dl, left, right, y);
+        }
         y = this.DrawScreenHeader(dl, left, right, y);
         y = this.DrawPreviewBand(dl, left, right, y);
         this.DrawContent(left, right, y, bottom);
@@ -949,7 +747,7 @@ internal sealed class ConfigWindow : Window
             open = m_config.PreviewOpen;
         }
 
-        uint ink = hovered ? Tokens.Col.GoldHi : Tokens.Col.Heading;
+        uint ink = hovered ? Tokens.Col.InkAccent : Tokens.Col.Heading;
         float mid = MathF.Round(y + (barHeight * 0.5f));
         float half = caret * 0.5f;
 
@@ -978,23 +776,18 @@ internal sealed class ConfigWindow : Window
             ink,
             title);
 
-        // How many stand-ins. The three party sizes somebody actually plays, as chips rather
-        // than a selector: they are one tap each and all three are worth seeing at a glance.
+        // How many stand-ins. The three party sizes somebody actually plays, side by side
+        // rather than in a selector: they are one tap each and all three are worth seeing.
         if (party)
         {
-            float chipX = x + headWidth + Tokens.Space.Lg;
+            int size = Math.Max(0, Array.IndexOf(PreviewCounts, m_config.PreviewCount));
+            float strip = Chrome.RowHeight();
+            float stripY = MathF.Round(y + ((barHeight - strip) * 0.5f));
 
-            for (int i = 0; i < PreviewCounts.Length; i++)
+            if (Chrome.Segment(IdPreviewCount, x + headWidth + Tokens.Space.Lg, stripY, Chrome.ControlWidth(), strip, PreviewCountLabels, ref size))
             {
-                float width = Chrome.MeasureTab(PreviewCountLabels[i]);
-
-                if (Chrome.Tab(PreviewCountIds[i], PreviewCountLabels[i], chipX, y, width, m_config.PreviewCount == PreviewCounts[i]))
-                {
-                    m_config.PreviewCount = PreviewCounts[i];
-                    m_config.MarkDirty();
-                }
-
-                chipX += width + Tokens.Metric.TabGap;
+                m_config.PreviewCount = PreviewCounts[size];
+                m_config.MarkDirty();
             }
         }
 
@@ -1028,7 +821,7 @@ internal sealed class ConfigWindow : Window
         // Behind the frames rather than the window's own surface. What a frame really sits on
         // is the game, which is anything at all, so the honest backdrop here is a neutral
         // dark that neither flatters nor fights the colours being set.
-        dl.AddRectFilled(new Vector2(x, y), new Vector2(x + width, y + height), Tokens.Col.Input, Tokens.Radius.Control);
+        dl.AddRectFilled(new Vector2(x, y), new Vector2(x + width, y + height), Tokens.Col.PreviewBg, Tokens.Radius.Control);
         dl.AddRect(
             new Vector2(x, y),
             new Vector2(x + width, y + height),
@@ -1482,22 +1275,24 @@ internal sealed class ConfigWindow : Window
     {
         public readonly string Id;
         public readonly string Label;
+        public readonly uint Icon;
         public readonly Screen Target;
         public readonly bool IsSeparator;
 
-        public NavRow(string id, string label, Screen target)
-            : this(id, label, target, false)
+        public NavRow(string id, string label, uint icon, Screen target)
+            : this(id, label, icon, target, false)
         {
         }
 
-        private NavRow(string id, string label, Screen target, bool separator)
+        private NavRow(string id, string label, uint icon, Screen target, bool separator)
         {
             this.Id = id;
             this.Label = label;
+            this.Icon = icon;
             this.Target = target;
             this.IsSeparator = separator;
         }
 
-        public static NavRow Separator() => new(string.Empty, string.Empty, Screen.Global, true);
+        public static NavRow Separator() => new(string.Empty, string.Empty, 0u, Screen.Global, true);
     }
 }

@@ -33,8 +33,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool ShowInfoBarEntry { get; set; } = true;
 
     /// <summary>
-    /// How the windows look: follow the game's colour theme, or always grey, or always
-    /// Clear Blue. Stored as a number like the other choices; see <see cref="Style.WindowStyle"/>.
+    /// How the windows look: follow the game's colour theme, whichever of the eight it is, or
+    /// always grey, or always Clear Blue. Stored as a number like the other choices; see <see cref="Style.WindowStyle"/>.
     /// <para>
     /// Following the game is the default (Florian, 2026-10-27): someone who set Clear Blue in
     /// the game expects the suite to match without looking for a switch. A new field with its

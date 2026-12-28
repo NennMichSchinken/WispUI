@@ -548,11 +548,9 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             NativeUi.KeepGameCursor();
         }
 
-        float radius = Tokens.Metric.MeterRadius;
-        dl.AddRectFilled(pos, max, Tokens.Col.Faded(Tokens.Col.Panel, surface), radius, ImDrawFlags.RoundCornersAll);
-
         float titleBottom = pos.Y + Tokens.WorldPx(cfg.TitleHeight);
-        this.DrawTitle(dl, pos, max.X, titleBottom, surface);
+        DrawSurface(dl, pos, size, titleBottom, surface, cfg.ShowRim);
+        this.DrawTitle(dl, pos, max.X, titleBottom);
 
         float pad = Tokens.Metric.MeterPad;
         Vector2 cardMin = new(pos.X + pad, titleBottom + pad);
@@ -568,29 +566,42 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             this.DrawBars(new Vector2(cardMin.X + inset, cardMin.Y + inset), new Vector2(cardMax.X - inset, cardMax.Y - inset));
         }
 
-        if (cfg.ShowRim)
-        {
-            ConfigWindow.DrawWindowEdge(dl, pos, size, Tokens.WorldLine(1f), radius);
-        }
-
         this.DrawCorner(dl, pos, max);
         this.DrawPopups();
     }
 
-    private void DrawTitle(ImDrawListPtr dl, Vector2 pos, float right, float bottom, float surface)
+    /// <summary>
+    /// The surface of a meter window, its lit title bar and the game's edge round both. Drawn
+    /// before anything that stands on it, because the edge reaches a few pixels in. The
+    /// details window wears the same one.
+    /// </summary>
+    internal static void DrawSurface(ImDrawListPtr dl, Vector2 pos, Vector2 size, float titleBottom, float opacity, bool rim)
     {
-        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
-        float radius = Tokens.Metric.MeterRadius;
+        float radius = rim ? Tokens.Metric.MeterRimRadius : Tokens.Metric.MeterRadius;
+        float inset = rim ? Tokens.Metric.MeterRimInset : 0f;
+        Vector2 min = pos + new Vector2(inset, inset);
+        Vector2 max = pos + size - new Vector2(inset, inset);
 
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Panel, opacity), radius, ImDrawFlags.RoundCornersAll);
         Chrome.VerticalFill(
             dl,
-            pos,
-            new Vector2(right, bottom),
-            Tokens.Col.Faded(Tokens.Col.TitleBarTop, surface),
-            Tokens.Col.Faded(Tokens.Col.TitleBar, surface),
+            min,
+            new Vector2(max.X, titleBottom),
+            Tokens.Col.Faded(Tokens.Col.TitleBarTop, opacity),
+            Tokens.Col.Faded(Tokens.Col.TitleBar, opacity),
             radius,
             ImDrawFlags.RoundCornersTop,
             Tokens.Metric.MeterTitleFade);
+
+        if (rim)
+        {
+            WindowArt.Rim(dl, pos, size);
+        }
+    }
+
+    private void DrawTitle(ImDrawListPtr dl, Vector2 pos, float right, float bottom)
+    {
+        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
 
         float line = Tokens.WorldLine(1f);
         float pad = Tokens.Metric.MeterPad;
@@ -606,26 +617,26 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         float iconY = MathF.Round(pos.Y + ((titleHeight - icon) * 0.5f));
         float x = right - pad - icon;
 
-        if (IconButton(IdSettings, LineIcons.Settings, x, iconY, icon, Strings.MeterSettingsTooltip))
+        if (IconButton(IdSettings, GameArt.IconSettings, x, iconY, icon, Strings.MeterSettingsTooltip))
         {
             this.SettingsRequested?.Invoke();
         }
 
         x -= icon + gap;
-        if (IconButton(IdMetric, LineIcons.ArrowRightLeft, x, iconY, icon, Strings.MeterMetricTooltip))
+        if (IconButton(IdMetric, GameArt.IconSwap, x, iconY, icon, Strings.MeterMetricTooltip))
         {
             ImGui.OpenPopup(PopupMetric);
         }
 
         x -= icon + gap;
-        if (IconButton(IdFights, LineIcons.List, x, iconY, icon, Strings.MeterFightsTooltip))
+        if (IconButton(IdFights, GameArt.IconList, x, iconY, icon, Strings.MeterFightsTooltip))
         {
             this.BuildFightLabels();
             ImGui.OpenPopup(PopupFights);
         }
 
         x -= icon + gap;
-        if (IconButton(IdReset, LineIcons.RotateCcw, x, iconY, icon, Strings.MeterResetTooltip))
+        if (IconButton(IdReset, GameArt.IconReset, x, iconY, icon, Strings.MeterResetTooltip))
         {
             if (cfg.ConfirmReset)
             {
@@ -831,9 +842,10 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             m_expandedKey = null;
         }
 
-        Chrome.VerticalFill(dl, buttonMin, buttonMax, Tokens.Col.ButtonTop, Tokens.Col.ButtonBottom, Tokens.Metric.MeterBarRadius);
-        dl.AddRect(buttonMin, buttonMax, hovered ? Tokens.Col.ControlEdgeHover : Tokens.Col.ControlEdge, Tokens.Metric.MeterBarRadius, ImDrawFlags.RoundCornersAll, Tokens.WorldLine(1f));
-        Ink.DrawNote(dl, px, new Vector2(buttonMin.X + pad, textY), hovered ? Tokens.Col.GoldHi : Tokens.Col.Ink, Strings.DetailOpen, TextEdge.None);
+        // The game's button at the height of a line, its label up by the shadow's share of it.
+        GameArt.Stretched(dl, GameArt.Button, buttonMin, buttonMax);
+        float buttonTextY = textY - MathF.Round(line * ButtonShadowShare);
+        Ink.DrawNote(dl, px, new Vector2(buttonMin.X + pad, buttonTextY), hovered ? Tokens.Col.PrimaryOnArt : Tokens.Col.InkOnArt, Strings.DetailOpen, TextEdge.None);
 
         // The biggest skills: icon and name on the left, amount and share on the right.
         y += line + smallGap;
@@ -907,7 +919,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 _ => (Strings.MeterNotConnected, (string?)null),
             };
 
-        Ink.DrawNote(dl, size, at, body is null ? Tokens.Col.InkDim : Tokens.Col.GoldHi, title, TextEdge.None);
+        Ink.DrawNote(dl, size, at, body is null ? Tokens.Col.InkDim : Tokens.Col.InkAccent, title, TextEdge.None);
 
         if (body is not null)
         {
@@ -922,8 +934,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         float width = max.X - min.X;
         float height = max.Y - min.Y;
 
-        // The empty part of the bar: the panel colour, a step darker than the card it sits on.
-        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Panel, cfg.BackgroundOpacity), radius);
+        // The empty part of the bar: a step darker than the card it sits on.
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.MeterTrack, cfg.BackgroundOpacity), radius);
 
         // Sliding to the new length rather than jumping, at HamMeter's rate.
         row.Shown = cfg.SmoothBars
@@ -1037,7 +1049,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             Chrome.Tooltip(null, cfg.Locked ? Strings.MeterLocked : Strings.MeterUnlocked);
         }
 
-        LineIcons.Draw(dl, cfg.Locked ? LineIcons.Lock : LineIcons.LockOpen, lockMin, grip, lockHovered ? Tokens.Col.GoldHi : Tokens.Col.InkDim);
+        GameArt.Icon(dl, cfg.Locked ? GameArt.Lock : GameArt.LockOpen, lockMin, grip, lockHovered ? 0xFFFFFFFFu : Tokens.Col.IconRest);
 
         if (cfg.Locked)
         {
@@ -1076,7 +1088,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         // Three short diagonals in the corner, the usual sign for "pull here".
-        uint ink = gripHovered || ImGui.IsItemActive() ? Tokens.Col.GoldHi : Tokens.Col.InkDim;
+        uint ink = gripHovered || ImGui.IsItemActive() ? Tokens.Col.InkAccent : Tokens.Col.InkDim;
         float line = Tokens.WorldLine(1f);
         Vector2 corner = gripMin + new Vector2(grip, grip);
 
@@ -1205,7 +1217,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         PopPopupStyle();
     }
 
-    /// <summary>One line of a menu: its label, a hover, and the gold of the one that is on.</summary>
+    /// <summary>One line of a menu: its label, on the same strip as every other list.</summary>
     private static bool MenuRow(string id, string label, bool selected)
     {
         float height = Chrome.RowHeight();
@@ -1219,16 +1231,16 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
 
-        if (hovered)
+        if (selected || hovered)
         {
-            dl.AddRectFilled(min, min + new Vector2(width, height), Tokens.Col.RowHover, Tokens.Radius.Small);
+            Chrome.Strip(dl, min, min + new Vector2(width, height), selected);
         }
 
         Ink.Draw(
             dl,
             Ink.Role.Body,
             new Vector2(min.X + Tokens.Space.Md, Chrome.CenterY(min.Y, height, Ink.Role.Body)),
-            selected ? Tokens.Col.GoldHi : Tokens.Col.Ink,
+            selected ? Tokens.Col.StripInk : Tokens.Col.Ink,
             label);
 
         return clicked;
@@ -1250,7 +1262,10 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         ImGui.PopStyleVar(4);
     }
 
-    private static bool IconButton(string id, LineIcon icon, float x, float y, float size, string tooltip)
+    /// <summary>How much of the button's picture is the shadow below its face, halved.</summary>
+    private const float ButtonShadowShare = 0.08f;
+
+    private static bool IconButton(string id, in GameArt.Part icon, float x, float y, float size, string tooltip)
     {
         Vector2 min = new(x, y);
         ImGui.SetCursorScreenPos(min);
@@ -1264,7 +1279,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             Chrome.Tooltip(null, tooltip);
         }
 
-        LineIcons.Draw(ImGui.GetWindowDrawList(), icon, min, size, hovered ? Tokens.Col.GoldHi : Tokens.Col.Ink);
+        GameArt.Icon(ImGui.GetWindowDrawList(), icon, min, size, hovered ? 0xFFFFFFFFu : Tokens.Col.IconRest);
         return clicked;
     }
 

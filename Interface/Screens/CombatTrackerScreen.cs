@@ -503,11 +503,11 @@ internal sealed class CombatTrackerScreen
         for (int i = 0; i < WizardSteps; i++)
         {
             float start = origin.X + (i * (segment + gap));
-            uint fill = i < m_step ? Tokens.Col.Gold
-                : i == m_step ? Tokens.Col.Faded(Tokens.Col.Gold, 0.55f)
+            uint fill = i < m_step ? Tokens.Col.Accent
+                : i == m_step ? Tokens.Col.Faded(Tokens.Col.Accent, 0.55f)
                 : Tokens.Col.Control;
             dl.AddRectFilled(new Vector2(start, y), new Vector2(start + segment, y + barHeight), fill, barHeight * 0.5f);
-            Ink.Draw(dl, Ink.Role.Small, new Vector2(start, y + barHeight + Tokens.Space.Sm), i == m_step ? Tokens.Col.GoldHi : Tokens.Col.InkFaint, StepLabels[i]);
+            Ink.Draw(dl, Ink.Role.Small, new Vector2(start, y + barHeight + Tokens.Space.Sm), i == m_step ? Tokens.Col.InkAccent : Tokens.Col.InkFaint, StepLabels[i]);
         }
 
         y += barHeight + Tokens.Space.Sm + Ink.LineHeight(Ink.Role.Small);
@@ -560,7 +560,7 @@ internal sealed class CombatTrackerScreen
         Vector2 boxMax = new(left + textWidth, y + boxHeight);
         dl.AddRectFilled(boxMin, boxMax, Tokens.Col.GroupBg, Tokens.Radius.Group);
         dl.AddRect(boxMin, boxMax, Tokens.Col.Hairline, Tokens.Radius.Group, ImDrawFlags.RoundCornersAll, Tokens.Line(1f));
-        Ink.DrawWrapped(Ink.Role.Body, new Vector2(boxMin.X + pad, boxMin.Y + pad), textWidth - (pad * 2f), m_step == 1 ? Tokens.Col.GoldHi : Tokens.Col.Ink, boxText);
+        Ink.DrawWrapped(Ink.Role.Body, new Vector2(boxMin.X + pad, boxMin.Y + pad), textWidth - (pad * 2f), m_step == 1 ? Tokens.Col.InkAccent : Tokens.Col.Ink, boxText);
         y += boxHeight + Tokens.Space.Lg;
 
         // Back, the step's own action, and Next — the last step has no Next: it moves on by
@@ -611,7 +611,7 @@ internal sealed class CombatTrackerScreen
             Dalamud.Utility.Util.OpenLink(GuideUrl);
         }
 
-        Ink.Draw(dl, Ink.Role.Small, new Vector2(left, y), linkHovered ? Tokens.Col.GoldHi : Tokens.Col.Gold, Strings.WizardGuide);
+        Ink.Draw(dl, Ink.Role.Small, new Vector2(left, y), linkHovered ? Tokens.Col.InkAccent : Tokens.Col.Accent, Strings.WizardGuide);
         y += linkSize.Y;
 
         ImGui.SetCursorScreenPos(origin);

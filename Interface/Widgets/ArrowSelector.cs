@@ -236,6 +236,15 @@ internal sealed class ArrowSelector<T>
         bool bare = m_options.HideArrows;
         bool changed = false;
 
+        // One object from end to end, in the game's own drop-down art: an arrow at each end to
+        // step through the list, the value between them to open it.
+        bool art = !m_options.Flat && GameArt.Stretched(dl, GameArt.DropDown, new Vector2(x, y), new Vector2(x + width, y + height));
+
+        if (!m_options.Flat && !art)
+        {
+            dl.AddRectFilled(new Vector2(x, y), new Vector2(x + width, y + height), Tokens.Col.Control, Tokens.Radius.Control);
+        }
+
         if (!bare)
         {
             if (this.Arrow(dl, m_idPrev, x, y, arrow, height, true, !atStart, Strings.SelectorAtStart))
@@ -254,24 +263,6 @@ internal sealed class ArrowSelector<T>
         float faceX = bare ? x : x + arrow;
         float faceWidth = bare ? width : width - (arrow * 2f);
         bool faceClicked = this.DrawFace(dl, index, count, faceX, y, faceWidth, height, out bool focused);
-
-        // The whole group is outlined as one object, with a hairline where the arrows meet
-        // the face. Three separate boxes with gaps between them would be three targets to
-        // hit instead of one strip to click along.
-        Vector2 groupMin = new(x, y);
-        Vector2 groupMax = new(x + width, y + height);
-        float line = Tokens.Line(1f);
-
-        if (!m_options.Flat)
-        {
-            dl.AddRect(groupMin, groupMax, Tokens.Col.ControlEdge, Tokens.Radius.Control, ImDrawFlags.RoundCornersAll, line);
-        }
-
-        if (!bare)
-        {
-            dl.AddRectFilled(new Vector2(x + arrow - line, y), new Vector2(x + arrow, y + height), Tokens.Col.ControlEdge);
-            dl.AddRectFilled(new Vector2(x + width - arrow, y), new Vector2(x + width - arrow + line, y + height), Tokens.Col.ControlEdge);
-        }
 
         // The arrow keys do what the arrow buttons do, as long as the control has the focus.
         if (focused)
@@ -326,26 +317,26 @@ internal sealed class ArrowSelector<T>
         Vector2 max = new(x + width, y + height);
         float alpha = Tokens.Col.DisabledAlpha;
 
-        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Input, alpha), Tokens.Radius.Control);
-        dl.AddRect(
-            min,
-            max,
-            Tokens.Col.Faded(Tokens.Col.ControlEdge, alpha),
-            Tokens.Radius.Control,
-            ImDrawFlags.RoundCornersAll,
-            Tokens.Line(1f));
+        if (!GameArt.Stretched(dl, GameArt.DropDown, min, max, Tokens.Col.Faded(0xFFFFFFFFu, alpha)))
+        {
+            dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Control, alpha), Tokens.Radius.Control);
+        }
 
-        Ink.Draw(
+        Chrome.ArtText(
             dl,
             Ink.Role.Body,
-            new Vector2(x + Tokens.Metric.SelectorPaddingX, Chrome.CenterY(y, height, Ink.Role.Body)),
-            Tokens.Col.InkFaint,
+            new Vector2(
+                x + (Tokens.Metric.SelectorPaddingX * 2f),
+                Chrome.CenterY(y, height, Ink.Role.Body) - Tokens.Metric.FieldTextLift),
+            Tokens.Col.InkOnArtRest,
+            Tokens.Col.ArtInkEdge,
             Strings.SelectorEmpty);
     }
 
     /// <summary>
-    /// One arrow button. The triangle is drawn rather than typed, so it never depends on a
-    /// glyph being in the game font — the same reason the close cross is two lines.
+    /// One arrow button: the game's own arrow, turned on its side. The triangle that stands in
+    /// until the file is loaded is drawn rather than typed, so it never depends on a glyph
+    /// being in the game font.
     /// </summary>
     private bool Arrow(
         ImDrawListPtr dl,
@@ -367,15 +358,31 @@ internal sealed class ArrowSelector<T>
         Chrome.ShowHand(hovered && enabled);
         bool clicked = enabled && ImGui.IsItemClicked();
 
-        ImDrawFlags corners = pointsLeft ? ImDrawFlags.RoundCornersLeft : ImDrawFlags.RoundCornersRight;
-        uint top = enabled && hovered ? Tokens.Col.ButtonTop : Tokens.Col.Control;
-        uint bottom = enabled && hovered ? Tokens.Col.Control : Tokens.Col.Control2;
-        Chrome.VerticalFill(dl, min, max, top, bottom, Tokens.Radius.Control, corners);
+        if (hovered && enabled)
+        {
+            Veil(dl, min, max);
+        }
 
-        uint ink = !enabled ? Tokens.Col.EdgeDim : hovered ? Tokens.Col.GoldHi : Tokens.Col.Gold;
+        // The end of the field is round, so the middle of what is left lies a little inwards.
+        float inward = pointsLeft ? Tokens.Space.Xs : -Tokens.Space.Xs;
+        Vector2 centre = new(
+            MathF.Round(x + (width * 0.5f) + inward),
+            MathF.Round(y + (height * 0.5f)) - Tokens.Metric.FieldTextLift);
+        uint ink = Tokens.Col.Faded(Tokens.Col.InkOnArt, enabled ? 1f : Tokens.Col.DisabledAlpha);
+
+        if (GameArt.Arrow(dl, centre, Tokens.Metric.SelectorArrowSide, pointsLeft, ink))
+        {
+            if (!enabled)
+            {
+                Chrome.TooltipOnHover(disabledReason);
+            }
+
+            return clicked;
+        }
+
         float glyph = Tokens.Metric.SelectorGlyph;
-        float cx = MathF.Round(x + (width * 0.5f));
-        float cy = MathF.Round(y + (height * 0.5f));
+        float cx = centre.X;
+        float cy = centre.Y;
         float half = MathF.Round(glyph * 0.5f);
 
         if (pointsLeft)
@@ -404,9 +411,8 @@ internal sealed class ArrowSelector<T>
     }
 
     /// <summary>
-    /// The middle of the control: preview, name, counter. It is filled in the input colour
-    /// rather than the button colour, so it reads as "a value sits here" even though it is
-    /// clickable.
+    /// The middle of the control: preview, name, counter. Lettered in white on the game's art,
+    /// and in the window's own ink where the control is flat and has none behind it.
     /// </summary>
     private bool DrawFace(
         ImDrawListPtr dl,
@@ -430,9 +436,13 @@ internal sealed class ArrowSelector<T>
 
         bool openable = m_options.EnablePopupList;
 
-        if (!m_options.Flat)
+        bool flat = m_options.Flat;
+        float lift = flat ? 0f : Tokens.Metric.FieldTextLift;
+        uint edge = flat ? 0u : Tokens.Col.ArtInkEdge;
+
+        if (!flat && hovered && openable)
         {
-            dl.AddRectFilled(min, max, hovered && openable ? Tokens.Col.Panel : Tokens.Col.Input);
+            Veil(dl, min, max);
         }
 
         bool unset = index < 0;
@@ -444,7 +454,7 @@ internal sealed class ArrowSelector<T>
         if (m_options.DrawPreview is not null)
         {
             Vector2 swatch = m_options.PreviewSize ?? Tokens.Metric.SelectorSwatch;
-            float swatchTop = MathF.Round(y + ((height - swatch.Y) * 0.5f));
+            float swatchTop = MathF.Round(y + ((height - swatch.Y) * 0.5f)) - lift;
             Vector2 swatchMin = new(left, swatchTop);
             Vector2 swatchMax = new(left + swatch.X, swatchTop + swatch.Y);
 
@@ -466,11 +476,12 @@ internal sealed class ArrowSelector<T>
         {
             string counter = this.Counter(index, count);
             float counterWidth = Ink.Measure(Ink.Role.Small, counter).X;
-            Ink.Draw(
+            Chrome.ArtText(
                 dl,
                 Ink.Role.Small,
-                new Vector2(MathF.Round(right - counterWidth), Chrome.CenterY(y, height, Ink.Role.Small)),
-                Tokens.Col.InkFaint,
+                new Vector2(MathF.Round(right - counterWidth), Chrome.CenterY(y, height, Ink.Role.Small) - lift),
+                flat ? Tokens.Col.InkFaint : Tokens.Col.InkOnArtRest,
+                edge,
                 counter);
             right -= counterWidth + Tokens.Space.Md;
         }
@@ -480,11 +491,15 @@ internal sealed class ArrowSelector<T>
         if (right > left)
         {
             dl.PushClipRect(new Vector2(left, min.Y), new Vector2(right, max.Y), true);
-            Ink.Draw(
+            uint ink = flat
+                ? (unset ? Tokens.Col.InkFaint : Tokens.Col.Ink)
+                : (unset ? Tokens.Col.InkOnArtRest : Tokens.Col.InkOnArt);
+            Chrome.ArtText(
                 dl,
                 Ink.Role.Body,
-                new Vector2(left, Chrome.CenterY(y, height, Ink.Role.Body)),
-                unset ? Tokens.Col.InkFaint : Tokens.Col.Ink,
+                new Vector2(left, Chrome.CenterY(y, height, Ink.Role.Body) - lift),
+                ink,
+                edge,
                 unset ? m_options.Placeholder! : m_options.Label(item));
             dl.PopClipRect();
         }
@@ -498,6 +513,13 @@ internal sealed class ArrowSelector<T>
         }
 
         return clicked;
+    }
+
+    /// <summary>What the part of the field under the pointer lightens by, kept off the picture's own edge.</summary>
+    private static void Veil(ImDrawListPtr dl, Vector2 min, Vector2 max)
+    {
+        Vector2 inset = new(Tokens.Px(2f), Tokens.Metric.ButtonVeilInset);
+        dl.AddRectFilled(min + inset, max - inset, Tokens.Col.HoverVeil, Tokens.Radius.Strip);
     }
 
     private string Counter(int index, int count)
@@ -520,7 +542,7 @@ internal sealed class ArrowSelector<T>
     /// </summary>
     private bool DrawPopup(ref int index, float x, float y, float width)
     {
-        float pad = Tokens.Metric.PopupPadding;
+        float pad = Tokens.Metric.PopupListPadding;
         float rowHeight = Tokens.Metric.PopupRowHeight;
 
         // 🔴 Never wider than the list needs, whatever the control under it is. On a bindings
@@ -536,24 +558,26 @@ internal sealed class ArrowSelector<T>
         // window ones — setting WindowBorderSize here leaves it with no border at all.
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(pad, pad));
         ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, Tokens.Radius.Control);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, Tokens.Line(1f));
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 0f);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Tokens.Radius.Control);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, Tokens.Line(1f));
         ImGui.PushStyleVar(
             ImGuiStyleVar.FramePadding,
             new Vector2(Tokens.Space.Md, MathF.Round((Tokens.Metric.PopupSearchHeight - Ink.LineHeight(Ink.Role.Body)) * 0.5f)));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0f, Tokens.Space.Sm));
-        ImGui.PushStyleColor(ImGuiCol.PopupBg, Tokens.Col.PopupBg);
-        ImGui.PushStyleColor(ImGuiCol.Border, Tokens.Col.PopupEdge);
+        ImGui.PushStyleColor(ImGuiCol.PopupBg, 0u);
+        ImGui.PushStyleColor(ImGuiCol.Border, Tokens.Col.ControlEdge);
         ImGui.PushStyleColor(ImGuiCol.FrameBg, Tokens.Col.FieldOnDark);
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, Tokens.Col.PopupBg);
-        ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.Ink);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, 0u);
+        ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.ListInk);
 
         bool changed = false;
         Ink.Push(Ink.Role.Body);
 
         if (ImGui.BeginPopup(m_idPopup))
         {
+            DrawListArt(pad);
+
             // Escape is handled by the window, which cannot close a popup from the outside.
             if (Chrome.ClosePopupRequested)
             {
@@ -575,13 +599,17 @@ internal sealed class ArrowSelector<T>
             int matches = this.CountMatches();
             float listHeight = Math.Max(1, Math.Min(matches, Tokens.Metric.PopupRows)) * rowHeight;
 
+            // The rows stand edge to edge, their own height is all the air they get: a gap on
+            // top of it made the last of nine rows fall out of a list measured for nine.
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+
             if (ImGui.BeginChild(m_idList, new Vector2(0f, listHeight)))
             {
                 if (matches == 0)
                 {
                     ImGui.SetCursorPos(new Vector2(Tokens.Space.Sm, Tokens.Space.Sm));
                     Ink.Push(Ink.Role.Small);
-                    ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.InkFaint);
+                    ImGui.PushStyleColor(ImGuiCol.Text, Tokens.Col.ListInk);
 
                     // Two different nothings. Nothing typed and nothing shown means the
                     // caller has taken every item off offer, which is not a failed search.
@@ -610,6 +638,7 @@ internal sealed class ArrowSelector<T>
             }
 
             ImGui.EndChild();
+            ImGui.PopStyleVar();
             ImGui.EndPopup();
         }
         else
@@ -622,6 +651,29 @@ internal sealed class ArrowSelector<T>
         ImGui.PopStyleColor(5);
         ImGui.PopStyleVar(7);
         return changed;
+    }
+
+    /// <summary>The game's own list background, behind everything the popup is about to hold.</summary>
+    private static void DrawListArt(float corner)
+    {
+        ImDrawListPtr dl = ImGui.GetWindowDrawList();
+        Vector2 min = ImGui.GetWindowPos();
+        Vector2 max = min + ImGui.GetWindowSize();
+        float line = Tokens.Px(2f);
+
+        // The popup clips to inside its own padding, and the frame lies in that padding.
+        dl.PushClipRect(min, max, false);
+
+        // The picture lets a little through, so the window's surface goes under it: a list
+        // shows the game's grain, never the controls it covers.
+        dl.AddRectFilled(min + new Vector2(line, line), max - new Vector2(line, line), Tokens.Col.Panel, Tokens.Radius.Strip);
+
+        if (!GameArt.Framed(dl, GameArt.List, min, max, corner))
+        {
+            dl.AddRect(min, max, Tokens.Col.PopupEdge, Tokens.Radius.Strip, ImDrawFlags.RoundCornersAll, Tokens.Line(1f));
+        }
+
+        dl.PopClipRect();
     }
 
     private bool DrawRow(int i, int selected, float rowHeight)
@@ -639,13 +691,10 @@ internal sealed class ArrowSelector<T>
         ImGui.PopID();
 
         bool isSelected = i == selected;
-        if (isSelected)
+        if (isSelected || hovered)
         {
-            dl.AddRectFilled(min, max, Tokens.Col.NavSelected);
-        }
-        else if (hovered)
-        {
-            dl.AddRectFilled(min, max, Tokens.Col.NavHover);
+            float air = Tokens.Line(1f);
+            Chrome.Strip(dl, new Vector2(min.X, min.Y + air), new Vector2(max.X, max.Y - air), isSelected);
         }
 
         T item = m_items[i];
@@ -658,7 +707,7 @@ internal sealed class ArrowSelector<T>
             left += swatch.X + Tokens.Space.Md;
         }
 
-        uint ink = isSelected ? Tokens.Col.GoldHi : hovered ? Tokens.Col.Ink : Tokens.Col.InkDim;
+        uint ink = isSelected ? Tokens.Col.StripInk : Tokens.Col.ListInk;
         Ink.Draw(
             dl,
             Ink.Role.Body,

@@ -153,6 +153,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // After the draw callback is gone, so nothing can be drawing with a texture being let go.
         Data.Icons.Release();
+        WindowArt.Release();
     }
 
     /// <summary>

@@ -232,7 +232,7 @@ internal sealed class NewsScreen
             float size = Tokens.Metric.NewsChevron;
             float cx = x + width - padX - size;
             float cy = MathF.Round(y + (height * 0.5f));
-            uint ink = hovered ? Tokens.Col.GoldHi : Tokens.Col.InkFaint;
+            uint ink = hovered ? Tokens.Col.InkAccent : Tokens.Col.InkFaint;
 
             dl.AddTriangleFilled(
                 new Vector2(cx, cy - (size * 0.45f)),
@@ -366,7 +366,7 @@ internal sealed class NewsScreen
     /// </summary>
     private static uint KindColour(NewsKind kind) => kind switch
     {
-        NewsKind.New => Tokens.Col.Gold,
+        NewsKind.New => Tokens.Col.Accent,
         _ => Tokens.Col.InkFaint,
     };
 }

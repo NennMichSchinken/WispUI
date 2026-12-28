@@ -112,7 +112,7 @@ internal static class Strings
 
     public const string InterfaceScaleTooltip = "Sizes everything WispUI draws, this window included.";
     public const string WindowStyle = "Window style";
-    public const string WindowStyleTooltip = "Game matches the colour theme set in the game's own options: Clear Blue turns these windows blue, every other theme keeps them grey.";
+    public const string WindowStyleTooltip = "Game matches the colour theme set in the game's own options, all eight of them. Grey and Clear Blue stay the same whatever is set there.";
     public const string WindowStyleGame = "Game";
     public const string WindowStyleGrey = "Grey";
     public const string WindowStyleClearBlue = "Clear Blue";

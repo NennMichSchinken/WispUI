@@ -48,8 +48,6 @@ internal sealed class DetailWindow
         | ImGuiWindowFlags.NoScrollWithMouse;
 
     private static readonly string[] ChipIds = BuildIds("##wisp-details-chip", 64);
-    private static readonly LineIcon CloseIcon = LineIcons.X;
-    private static readonly LineIcon CheckIcon = LineIcons.Check;
 
     private readonly Configuration m_config;
     private readonly DetailData m_data = new();
@@ -355,7 +353,6 @@ internal sealed class DetailWindow
     {
         Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
-        float radius = Tokens.Metric.MeterRadius;
         Vector2 max = pos + size;
 
         if (ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
@@ -363,9 +360,8 @@ internal sealed class DetailWindow
             NativeUi.KeepGameCursor();
         }
 
-        dl.AddRectFilled(pos, max, Tokens.Col.Panel, radius, ImDrawFlags.RoundCornersAll);
-
         float titleBottom = pos.Y + this.TitleHeight;
+        CombatTrackerElement.DrawSurface(dl, pos, size, titleBottom, 1f, cfg.ShowRim);
         this.DrawTitle(dl, pos, max.X, titleBottom);
 
         float pad = Tokens.Metric.DetailPad;
@@ -385,11 +381,6 @@ internal sealed class DetailWindow
 
         y = this.DrawSkills(dl, new Vector2(left, y), width) + gap;
         this.DrawChart(dl, new Vector2(left, y), width);
-
-        if (cfg.ShowRim)
-        {
-            ConfigWindow.DrawWindowEdge(dl, pos, size, Tokens.WorldLine(1f), radius);
-        }
     }
 
     private void DrawTitle(ImDrawListPtr dl, Vector2 pos, float right, float bottom)
@@ -400,16 +391,6 @@ internal sealed class DetailWindow
         float colGap = Tokens.Metric.DetailColumnGap;
         float body = this.Body;
         float small = this.Small;
-
-        Chrome.VerticalFill(
-            dl,
-            pos,
-            new Vector2(right, bottom),
-            Tokens.Col.TitleBarTop,
-            Tokens.Col.TitleBar,
-            Tokens.Metric.MeterRadius,
-            ImDrawFlags.RoundCornersTop,
-            Tokens.Metric.MeterTitleFade);
 
         float line = Tokens.WorldLine(1f);
         Chrome.Rule(dl, pos.X + pad, right - pad, bottom - (line * Tokens.Col.TitleRule.Length), line, Tokens.Metric.MeterTitleFade);
@@ -442,7 +423,7 @@ internal sealed class DetailWindow
             this.Close();
         }
 
-        LineIcons.Draw(dl, CloseIcon, new Vector2(closeX, top), side, closeHovered ? Tokens.Col.GoldHi : Tokens.Col.Ink);
+        GameArt.Icon(dl, GameArt.Close, new Vector2(closeX, top), side, closeHovered ? 0xFFFFFFFFu : Tokens.Col.IconRest);
 
         float rx = closeX - colGap;
         rx = DrawTotal(dl, rx, mid, body, small, this.Heal ? Strings.DetailRateHeal : Strings.DetailRateDamage, m_data.RateValue);
@@ -507,7 +488,7 @@ internal sealed class DetailWindow
 
             bool selected = string.Equals(chip.Name, m_data.Name, StringComparison.Ordinal);
             dl.AddRectFilled(min, max, selected ? Tokens.Col.NavSelected : hovered ? Tokens.Col.RowHover : Tokens.Col.GroupBg, radius);
-            dl.AddRect(min, max, selected ? Tokens.Col.Gold : Tokens.Col.Hairline, radius, ImDrawFlags.RoundCornersAll, Tokens.WorldLine(1f));
+            dl.AddRect(min, max, selected ? Tokens.Col.Accent : Tokens.Col.Hairline, radius, ImDrawFlags.RoundCornersAll, Tokens.WorldLine(1f));
 
             float mid = min.Y + (h * 0.5f);
             dl.AddCircleFilled(new Vector2(min.X + Tokens.WorldPx(10f), mid), Tokens.WorldPx(4f), Jobs.Colour(chip.JobId));
@@ -581,7 +562,7 @@ internal sealed class DetailWindow
         ImGui.PushStyleColor(ImGuiCol.ScrollbarBg, 0u);
         ImGui.PushStyleColor(ImGuiCol.ScrollbarGrab, Tokens.Col.ControlEdge);
         ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabHovered, Tokens.Col.ControlEdgeHover);
-        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabActive, Tokens.Col.Gold);
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabActive, Tokens.Col.Accent);
 
         if (ImGui.BeginChild(IdList, new Vector2(width, listHeight), false, ImGuiWindowFlags.NoNav))
         {
@@ -703,11 +684,11 @@ internal sealed class DetailWindow
         }
 
         Vector2 boxMin = new(partyLeft, origin.Y + ((controlH - box) * 0.5f));
-        dl.AddRectFilled(boxMin, boxMin + new Vector2(box, box), Tokens.Col.Input, Tokens.Radius.Small);
-        dl.AddRect(boxMin, boxMin + new Vector2(box, box), partyHovered ? Tokens.Col.ControlEdgeHover : Tokens.Col.ControlEdge, Tokens.Radius.Small, ImDrawFlags.RoundCornersAll, Tokens.WorldLine(1f));
+        GameArt.Image(dl, GameArt.CheckBox, boxMin, boxMin + new Vector2(box, box));
+
         if (m_showParty)
         {
-            LineIcons.Draw(dl, CheckIcon, boxMin, box, Tokens.Col.GoldHi);
+            GameArt.Image(dl, GameArt.CheckMark, boxMin, boxMin + new Vector2(box, box));
         }
 
         Ink.DrawNote(dl, body, new Vector2(boxMin.X + box + smallGap, MathF.Round(origin.Y + ((controlH - body) * 0.5f))), Tokens.Col.Ink, Strings.DetailShowParty, TextEdge.None);
@@ -717,12 +698,12 @@ internal sealed class DetailWindow
         float healLeft = partyLeft - gap - healW;
         float damageLeft = healLeft - damageW;
 
-        if (this.Segment(dl, IdDamage, Strings.DetailDamage, new Vector2(damageLeft, origin.Y), damageW, controlH, !this.Heal))
+        if (this.Segment(dl, IdDamage, Strings.DetailDamage, new Vector2(damageLeft, origin.Y), damageW, controlH, !this.Heal, true))
         {
             this.Heal = false;
         }
 
-        if (this.Segment(dl, IdHeal, Strings.DetailHealing, new Vector2(healLeft, origin.Y), healW, controlH, this.Heal))
+        if (this.Segment(dl, IdHeal, Strings.DetailHealing, new Vector2(healLeft, origin.Y), healW, controlH, this.Heal, false))
         {
             this.Heal = true;
         }
@@ -893,7 +874,7 @@ internal sealed class DetailWindow
         }
     }
 
-    private bool Segment(ImDrawListPtr dl, string id, string label, Vector2 min, float w, float h, bool on)
+    private bool Segment(ImDrawListPtr dl, string id, string label, Vector2 min, float w, float h, bool on, bool first)
     {
         ImGui.SetCursorScreenPos(min);
         ImGui.InvisibleButton(id, new Vector2(w, h));
@@ -902,10 +883,10 @@ internal sealed class DetailWindow
         bool clicked = ImGui.IsItemClicked();
 
         Vector2 max = min + new Vector2(w, h);
-        dl.AddRectFilled(min, max, on ? Tokens.Col.Gold : hovered ? Tokens.Col.RowHover : Tokens.Col.Control2, Tokens.Radius.Small);
+        GameArt.Segment(dl, min, max, on, first, !first);
         float body = this.Body;
         float textW = Ink.MeasureNote(body, label);
-        Ink.DrawNote(dl, body, new Vector2(MathF.Round(min.X + ((w - textW) * 0.5f)), MathF.Round(min.Y + ((h - body) * 0.5f))), on ? Tokens.Col.InkOnGold : Tokens.Col.Ink, label, TextEdge.None);
+        Ink.DrawNote(dl, body, new Vector2(MathF.Round(min.X + ((w - textW) * 0.5f)), MathF.Round(min.Y + ((h - body) * 0.5f))), on || hovered ? Tokens.Col.InkOnArt : Tokens.Col.InkOnArtRest, label, TextEdge.Shadow);
         return clicked;
     }
 

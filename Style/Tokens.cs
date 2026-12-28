@@ -79,7 +79,6 @@ internal static class Tokens
         // Kept as separate tokens on purpose. They happen to be equal today; giving a region
         // its own shade later is then a one-line change here rather than a change in the code.
         public static uint Panel { get; private set; } = Rgb(0x232223);
-        public static uint Rail { get; private set; } = Rgb(0x232223);
         public static uint TitleBar { get; private set; } = Rgb(0x232223);
 
         /// <summary>
@@ -159,7 +158,6 @@ internal static class Tokens
         public static uint FieldOnDark { get; private set; } = Rgb(0x222122);
 
         // --- nav (derived) ---
-        public static uint NavHover { get; private set; } = Rgb(0x2A282A);
 
         /// <summary>
         /// A row in a list that is read rather than set — the release notes. The group
@@ -197,9 +195,14 @@ internal static class Tokens
         /// </summary>
         public static uint Heading { get; private set; } = Rgb(0xB5AA92);
 
-        // Derived from the measured body colour.
-        public static uint InkDim { get; private set; } = Rgb(0x8E8E8E);
-        public static uint InkFaint { get; private set; } = Rgb(0x6E6E6E);
+        /// <summary>
+        /// Everything quieter than the body copy: names in the menu, descriptions, notes. The
+        /// game's own quiet grey out of the UIColor sheet. The darker grey that stood here was
+        /// ours and reached 2.9:1 on a card, where small text needs 4.5:1.
+        /// </summary>
+        public static uint InkDim { get; private set; } = Rgb(0xA0A0A0);
+
+        public static uint InkFaint { get; private set; } = Rgb(0xA0A0A0);
         public static readonly uint InkOnGold = Rgb(0x1B1A1B);
 
         // --- accent: FFXIV's own gold, not a brand of ours ---
@@ -207,6 +210,88 @@ internal static class Tokens
         public static readonly uint GoldHi = Rgb(0xEFD58F);
         public static readonly uint GoldDim = Rgb(0x8D7539);
         public static readonly uint GoldSwitchTrack = Rgb(0x4B421F);
+
+        // The module switch is ours and looks the same in every theme (Florian, 2026-12-28), so
+        // what it wears while it is off is fixed rather than taken from the window's palette.
+        public static readonly uint SwitchTrack = Rgb(0x1B1A1B);
+        public static readonly uint SwitchEdge = Rgb(0x6B676B);
+        public static readonly uint SwitchKnob = Rgb(0x6E6E6E);
+
+        /// <summary>
+        /// Text that is lit: under the pointer, or the one that is on. Gold on the dark
+        /// themes; on a light surface gold cannot be read, so there it is the heading's brown.
+        /// </summary>
+        public static uint InkAccent { get; private set; } = Rgb(0xEFD58F);
+
+        /// <summary>The same split for small marks and lines that carry the accent: a dot, a ring, a link.</summary>
+        public static uint Accent { get; private set; } = Rgb(0xD8B567);
+
+        // --- on the game's own art ---
+
+        /// <summary>
+        /// Text on a tab, a button, a choice or a drop-down. The game letters all of them in
+        /// white, whatever the theme.
+        /// </summary>
+        public static readonly uint InkOnArt = 0xFFFFFFFFu;
+
+        /// <summary>The same text while its control is only resting there, so the pointer has something to light.</summary>
+        public static readonly uint InkOnArtRest = 0xE6FFFFFFu;
+
+        /// <summary>The thin line round text on art that is too light for white alone. Clear on the dark themes.</summary>
+        public static uint ArtInkEdge { get; private set; } = 0u;
+
+        /// <summary>The same round text on a picked face, which is gold — or dark pink.</summary>
+        public static uint PickInkEdge { get; private set; } = Tinted(0x2A1C00, 0.75f);
+
+        /// <summary>What a control lightens by under the pointer: a veil, because a tint can only darken art.</summary>
+        public static readonly uint HoverVeil = 0x1AFFFFFFu;
+
+        /// <summary>
+        /// The tint of a picked face. White leaves the game's gold as it is; Clear Pink's own
+        /// is a glaring yellow, so there the resting face is darkened to a deep pink instead,
+        /// after the game's active tab (Florian, 2026-12-28).
+        /// </summary>
+        public static uint PickTint { get; private set; } = 0xFFFFFFFFu;
+
+        /// <summary>Whether something picked is the resting face darkened, rather than the gold one.</summary>
+        public static bool PickIsTinted => PickTint != 0xFFFFFFFFu;
+
+        /// <summary>The label of the one button that finishes the job.</summary>
+        public static uint PrimaryOnArt { get; private set; } = Rgb(0xEFD58F);
+
+        /// <summary>A round button or a cross at rest: a shade under full, so the pointer can light it.</summary>
+        public static readonly uint IconRest = 0xFFDEDEDEu;
+
+        // --- lists and the menu ---
+
+        /// <summary>Text in an open list, which has a background of its own art.</summary>
+        public static uint ListInk { get; private set; } = 0xFFFFFFFFu;
+
+        /// <summary>
+        /// The strip under the pointer in the menu and in every list. The colour of the game's
+        /// own (ListItemA): on Dark it darkens, elsewhere it is the theme's colour.
+        /// </summary>
+        public static uint StripHover { get; private set; } = Tinted(0x000000, 0.5f);
+
+        /// <summary>The same strip on the entry that is picked: the game's gold one.</summary>
+        public static uint StripPick { get; private set; } = Tinted(0xF7BA63, 0.32f);
+
+        /// <summary>Text on the picked strip.</summary>
+        public static uint StripInk { get; private set; } = 0xFFFFFFFFu;
+
+        // --- cards on the window ---
+
+        /// <summary>
+        /// A settings card. See-through where the window behind it is not one flat colour, so
+        /// the window's light still runs through it; <see cref="GroupBg"/> is what it comes to.
+        /// </summary>
+        public static uint Card { get; private set; } = Rgb(0x282728);
+
+        /// <summary>What stands in for the world behind the see-through themes.</summary>
+        public static readonly uint ClearBacking = Rgb(0x14161A);
+
+        /// <summary>Behind a preview of something that lives on the world: always dark, as the text on it is white.</summary>
+        public static uint PreviewBg { get; private set; } = Rgb(0x1B1A1B);
 
         /// <summary>
         /// A frame in the world. Darker and more opaque than anything in the window: it lies
@@ -407,27 +492,6 @@ internal static class Tokens
         /// <summary>The wedge that sweeps an affliction icon as it runs out.</summary>
         public static readonly uint AuraSwipe = 0x96000000u;
 
-        /// <summary>
-        /// The window edge, MEASURED pixel by pixel off the game's own frame: four rings,
-        /// listed outermost first. The top edge carries the highlight (that near-white second
-        /// pixel is what makes the frame read as lit from above); the sides are their own
-        /// sequence, and the bottom runs the side sequence reversed, so the light stays up top.
-        /// </summary>
-        public static readonly uint[] EdgeTop =
-        {
-            Rgb(0x4C443E), Rgb(0xCFD0AD), Rgb(0x674F22), Rgb(0x0F0000),
-        };
-
-        public static readonly uint[] EdgeSide =
-        {
-            Rgb(0x3D2F2D), Rgb(0x856C49), Rgb(0x6E582E), Rgb(0x200B06),
-        };
-
-        public static readonly uint[] EdgeBottom =
-        {
-            Rgb(0x200B06), Rgb(0x6E582E), Rgb(0x856C49), Rgb(0x3D2F2D),
-        };
-
         /// <summary>The lit top of the title bar, MEASURED. It fades down into <see cref="TitleBar"/>.</summary>
         public static uint TitleBarTop { get; private set; } = Rgb(0x454445);
 
@@ -474,13 +538,10 @@ internal static class Tokens
         public static uint PanelBottom { get; private set; } = Rgb(0x232223);
 
         /// <summary>
-        /// The Clear Blue window edge, MEASURED outside in: a dark line, one bright blue line,
-        /// then a glow that runs a few pixels into the surface (design bible §2.2).
+        /// The empty part of a meter bar. The window's surface, except on a light theme: the
+        /// numbers on it are white whatever the theme is, so there it is well darkened.
         /// </summary>
-        public static readonly uint BlueEdgeOuter = Rgb(0x000B2F);
-
-        public static readonly uint BlueEdgeLight = Rgb(0x3B6CFF);
-        public static readonly uint BlueEdgeGlow = Rgb(0x1441AB);
+        public static uint MeterTrack { get; private set; } = Rgb(0x232223);
 
         /// <summary>
         /// A health bar set to a fixed colour, which has no colour of its own yet. Its own token
@@ -491,96 +552,292 @@ internal static class Tokens
 
         // --- the window style --------------------------------------------------------
         // Every token above with a private setter is a window colour, and this table is the
-        // only place that writes them: one line per token, its Clear Blue value beside it, so
-        // a token cannot be added to one style and forgotten in the other. The grey values are
-        // the initialisers above, read back the first time a style is applied.
+        // only place that writes them: one line per token, its Clear Blue value beside it and
+        // then how the other six themes come to theirs, so a token cannot be added to one
+        // theme and forgotten in the next. The Dark values are the initialisers above, read
+        // back the first time a theme is applied.
         //
         // Clear Blue is MEASURED off the game's own windows (four screenshots, 2026-10-27),
         // over a dark background, because the game's windows are see-through and ours are not
         // (design bible §2.2). The game's text is near-white with a cold cast; gold stays the
         // accent, as it does in the game.
 
-        private static readonly (Func<uint> Get, Action<uint> Set, uint ClearBlue)[] Skinned =
+        private static readonly (Func<uint> Get, Action<uint> Set, uint ClearBlue, Func<Seed, uint> Other)[] Skinned =
         {
-            (() => Panel, v => Panel = v, Rgb(0x162B64)),
-            (() => PanelBottom, v => PanelBottom = v, Rgb(0x183B86)),
-            (() => Rail, v => Rail = v, Rgb(0x162B64)),
-            (() => TitleBar, v => TitleBar = v, Rgb(0x142B55)),
-            (() => TitleBarTop, v => TitleBarTop = v, Rgb(0x17419E)),
-            (() => GroupBg, v => GroupBg = v, Rgb(0x0E1E4E)),
-            (() => EdgeDim, v => EdgeDim = v, Rgb(0x2A4288)),
-            (() => Hairline, v => Hairline = v, Rgb(0x24408F)),
-            (() => RowDivider, v => RowDivider = v, Rgb(0x1C316E)),
-            (() => Control, v => Control = v, Rgb(0x2F4997)),
-            (() => Control2, v => Control2 = v, Rgb(0x1B3372)),
-            (() => ControlEdge, v => ControlEdge = v, Rgb(0x465AA3)),
-            (() => ControlEdgeHover, v => ControlEdgeHover = v, Rgb(0x6F9EE7)),
-            (() => ButtonTop, v => ButtonTop = v, Rgb(0x192F78)),
-            (() => ButtonBottom, v => ButtonBottom = v, Rgb(0x2651D2)),
-            (() => Input, v => Input = v, Rgb(0x0F122A)),
-            (() => PopupBg, v => PopupBg = v, Rgb(0x0A1A44)),
-            (() => PopupEdge, v => PopupEdge = v, Rgb(0x3B6CFF)),
-            (() => FieldOnDark, v => FieldOnDark = v, Rgb(0x16285D)),
-            (() => NavHover, v => NavHover = v, Rgb(0x1C3474)),
-            (() => NavSelected, v => NavSelected = v, Rgb(0x0A1F61)),
-            (() => NavCard, v => NavCard = v, Rgb(0x0E1E4E)),
-            (() => NavCardEdge, v => NavCardEdge = v, Rgb(0x24408F)),
-            (() => RowRest, v => RowRest = v, Rgb(0x0E1E4E)),
-            (() => RowHover, v => RowHover = v, Rgb(0x1A3070)),
-            (() => PillRest, v => PillRest = v, Rgb(0x1C316E)),
-            (() => PillHover, v => PillHover = v, Rgb(0x24408F)),
-            (() => Ink, v => Ink = v, Rgb(0xEBF7FF)),
-            (() => InkSoft, v => InkSoft = v, Rgb(0xB8C6E2)),
-            (() => Heading, v => Heading = v, Rgb(0xFFFFFF)),
-            (() => InkDim, v => InkDim = v, Rgb(0x93A0C0)),
-            (() => InkFaint, v => InkFaint = v, Rgb(0x6776A5)),
-            (() => SliderTrackBg, v => SliderTrackBg = v, Rgb(0x0F122A)),
-            (() => SliderFill, v => SliderFill = v, Rgb(0x8ACCF5)),
-            (() => SliderFillHi, v => SliderFillHi = v, Rgb(0xB5E2FA)),
-            (() => ScrollTrack, v => ScrollTrack = v, Rgb(0x0A1A44)),
-            (() => ScrollGrab, v => ScrollGrab = v, Rgb(0x6F9EE7)),
-            (() => ScrollGrabHover, v => ScrollGrabHover = v, Rgb(0x9DC0F0)),
+            (() => Panel, v => Panel = v, Rgb(0x162B64), static s => s.Panel),
+            (() => PanelBottom, v => PanelBottom = v, Rgb(0x183B86), static s => s.Panel),
+            (() => MeterTrack, v => MeterTrack = v, Rgb(0x162B64), static s => s.Light ? Mix(s.Panel, Black, 0.58f) : s.Panel),
+            (() => TitleBar, v => TitleBar = v, Rgb(0x142B55), static s => s.Panel),
+            (() => TitleBarTop, v => TitleBarTop = v, Rgb(0x17419E), static s => Mix(s.Panel, White, s.Light ? 0.35f : 0.14f)),
+            (() => GroupBg, v => GroupBg = v, Rgb(0x0E1E4E), static s => s.Card),
+            (() => EdgeDim, v => EdgeDim = v, Rgb(0x2A4288), static s => s.Out(0.24f)),
+            (() => Hairline, v => Hairline = v, Rgb(0x24408F), static s => s.Edge),
+            (() => RowDivider, v => RowDivider = v, Rgb(0x1C316E), static s => Mix(s.Card, s.Edge, 0.6f)),
+            (() => Control, v => Control = v, Rgb(0x2F4997), static s => s.Out(0.14f)),
+            (() => Control2, v => Control2 = v, Rgb(0x1B3372), static s => s.Out(0.08f)),
+            (() => ControlEdge, v => ControlEdge = v, Rgb(0x465AA3), static s => s.Out(0.4f)),
+            (() => ControlEdgeHover, v => ControlEdgeHover = v, Rgb(0x6F9EE7), static s => s.Out(0.6f)),
+            (() => ButtonTop, v => ButtonTop = v, Rgb(0x192F78), static s => s.Out(0.2f)),
+            (() => ButtonBottom, v => ButtonBottom = v, Rgb(0x2651D2), static s => s.Out(0.1f)),
+            (() => Input, v => Input = v, Rgb(0x0F122A), static s => s.In(0.45f)),
+            (() => PopupBg, v => PopupBg = v, Rgb(0x0A1A44), static s => s.In(s.Light ? 0.6f : 0.4f)),
+            (() => PopupEdge, v => PopupEdge = v, Rgb(0x3B6CFF), static s => s.Out(0.4f)),
+            (() => FieldOnDark, v => FieldOnDark = v, Rgb(0x16285D), static s => Mix(s.List, s.Light ? White : Black, 0.35f)),
+            (() => NavSelected, v => NavSelected = v, Rgb(0x0A1F61), static s => s.Out(0.12f)),
+            (() => NavCard, v => NavCard = v, Rgb(0x0E1E4E), static s => s.Card),
+            (() => NavCardEdge, v => NavCardEdge = v, Rgb(0x24408F), static s => s.Edge),
+            (() => RowRest, v => RowRest = v, Rgb(0x0E1E4E), static s => s.Card),
+            (() => RowHover, v => RowHover = v, Rgb(0x1A3070), static s => Mix(s.Card, s.Ink, 0.1f)),
+            (() => PillRest, v => PillRest = v, Rgb(0x1C316E), static s => Mix(s.Card, s.Ink, 0.14f)),
+            (() => PillHover, v => PillHover = v, Rgb(0x24408F), static s => Mix(s.Card, s.Ink, 0.22f)),
+            (() => Ink, v => Ink = v, Rgb(0xEBF7FF), static s => s.Ink),
+            (() => InkSoft, v => InkSoft = v, Rgb(0xB8C6E2), static s => Mix(s.Ink, s.Panel, 0.1f)),
+            (() => Heading, v => Heading = v, Rgb(0xFFFFFF), static s => s.Heading),
+            (() => InkDim, v => InkDim = v, Rgb(0x93A0C0), static s => s.Quiet),
+            (() => InkFaint, v => InkFaint = v, Rgb(0x93A0C0), static s => s.Quiet),
+            (() => SliderTrackBg, v => SliderTrackBg = v, Rgb(0x0F122A), static s => s.In(0.5f)),
+            (() => SliderFill, v => SliderFill = v, Rgb(0x8ACCF5), static s => s.Fill),
+            (() => SliderFillHi, v => SliderFillHi = v, Rgb(0xB5E2FA), static s => Mix(s.Fill, White, 0.35f)),
+            (() => ScrollTrack, v => ScrollTrack = v, Rgb(0x0A1A44), static s => s.Out(0.06f)),
+            (() => ScrollGrab, v => ScrollGrab = v, Rgb(0x6F9EE7), static s => s.Out(0.35f)),
+            (() => ScrollGrabHover, v => ScrollGrabHover = v, Rgb(0x9DC0F0), static s => s.Out(0.5f)),
+            (() => InkAccent, v => InkAccent = v, Rgb(0xEFD58F), static s => s.Light ? s.Heading : GoldHi),
+            (() => Accent, v => Accent = v, Rgb(0xD8B567), static s => s.Light ? s.Heading : Gold),
+            (() => ArtInkEdge, v => ArtInkEdge = v, 0u, static s => s.ArtEdge),
+            (() => PickInkEdge, v => PickInkEdge = v, Tinted(0x2A1C00, 0.75f), static s => s.PickEdge),
+            (() => PrimaryOnArt, v => PrimaryOnArt = v, Rgb(0xEFD58F), static s => s.Light ? White : GoldHi),
+            (() => PickTint, v => PickTint = v, 0xFFFFFFFFu, static s => s.PickTint),
+            (() => ListInk, v => ListInk = v, 0xFFFFFFFFu, static s => s.Light ? ListInkOnLight : 0xFFFFFFFFu),
+            (() => StripHover, v => StripHover = v, Tinted(0x7396D6, 0.4f), static s => s.StripHover),
+            (() => StripPick, v => StripPick = v, Tinted(0xEF9E4A, 0.45f), static s => s.StripPick),
+            (() => StripInk, v => StripInk = v, 0xFFFFFFFFu, static s => s.StripInk),
+            (() => Card, v => Card = v, Rgb(0x0E1E4E), static s => Faded(s.Light ? White : Black, s.Light ? 0.4f : 0.24f)),
+            (() => PreviewBg, v => PreviewBg = v, Rgb(0x0F122A), static s => Mix(s.Panel, Black, 0.8f)),
         };
 
         /// <summary>The rule under the title bar in Clear Blue: dark, surface, the measured light line.</summary>
         private static readonly uint[] ClearBlueTitleRule = { Rgb(0x0E1E50), Rgb(0x142B55), Rgb(0x355BCA) };
 
-        private static uint[]? s_grey;
-        private static uint[]? s_greyRule;
+        private const uint White = 0xFFFFFFFFu;
+        private const uint Black = 0xFF000000u;
+        private static readonly uint ListInkOnLight = Rgb(0x1C1A1C);
 
         /// <summary>
-        /// Puts every window colour into one style or the other. Called by
-        /// <see cref="WindowSkin"/> on the tick, and only when the style changes.
+        /// What one of the six unmeasured themes is made of. The text colours are the game's own
+        /// out of the UIColor sheet, the surfaces and strips are read off its window art; every
+        /// other token is worked out from these, in the table above.
         /// </summary>
-        internal static void ApplySkin(bool clearBlue)
+        private sealed class Seed
         {
-            if (s_grey is null)
+            /// <summary>Dark text on a light window.</summary>
+            public bool Light { get; init; }
+
+            public uint Panel { get; init; }
+
+            public uint Card { get; init; }
+
+            /// <summary>The middle of the game's list background in this theme.</summary>
+            public uint List { get; init; }
+
+            public uint Ink { get; init; }
+
+            /// <summary>Descriptions and quiet names: the game's dim text where it reaches 4.5:1 on a card, else the body ink.</summary>
+            public uint Quiet { get; init; }
+
+            public uint Heading { get; init; }
+
+            /// <summary>The green, blue or pink the theme fills its sliders with.</summary>
+            public uint Fill { get; init; }
+
+            public uint StripHover { get; init; }
+
+            public uint StripPick { get; init; }
+
+            public uint StripInk { get; init; } = White;
+
+            public uint ArtEdge { get; init; }
+
+            public uint PickEdge { get; init; } = Tinted(0x2A1C00, 0.75f);
+
+            public uint PickTint { get; init; } = White;
+
+            public uint Edge => this.Out(this.Light ? 0.22f : 0.16f);
+
+            /// <summary>A step that stands out from the surface: lighter on a dark theme, darker on a light one.</summary>
+            public uint Out(float step) => Mix(this.Panel, this.Light ? Black : White, step);
+
+            /// <summary>A step that sinks into it, the other way round.</summary>
+            public uint In(float step) => Mix(this.Panel, this.Light ? White : Black, step);
+        }
+
+        /// <summary>By theme number. Dark and Clear Blue are measured and have no seed.</summary>
+        private static readonly Seed?[] Seeds =
+        {
+            null,
+
+            // Light
+            new()
             {
-                s_grey = new uint[Skinned.Length];
+                Light = true,
+                Panel = Rgb(0xF7D9B7),
+                Card = Rgb(0xFAE8D4),
+                List = Rgb(0xDEBC9C),
+                Ink = Rgb(0x674F45),
+                Quiet = Rgb(0x674F45),
+                Heading = Rgb(0x7D523B),
+                Fill = Rgb(0x8FAE3F),
+                StripHover = Tinted(0xA55100, 0.3f),
+                StripPick = Tinted(0xFFBE39, 0.8f),
+                StripInk = Rgb(0x1C1A1C),
+            },
+
+            // Classic FF
+            new()
+            {
+                Panel = Rgb(0x21009C),
+                Card = Rgb(0x190077),
+                List = Rgb(0x3124D6),
+                Ink = Rgb(0xCCCCCC),
+                Quiet = Rgb(0xA0A0A0),
+                Heading = Rgb(0xFFFFFF),
+                Fill = Rgb(0x9CCC2A),
+                StripHover = Tinted(0x000439, 0.5f),
+                StripPick = Tinted(0x94BEFF, 0.5f),
+                ArtEdge = Tinted(0x000439, 0.5f),
+            },
+
+            null,
+
+            // Clear White
+            new()
+            {
+                Light = true,
+                Panel = Rgb(0xB7B6BC),
+                Card = Rgb(0xD4D3D7),
+                List = Rgb(0x9D9F9D),
+                Ink = Rgb(0x474747),
+                Quiet = Rgb(0x474747),
+                Heading = Rgb(0x7D523B),
+                Fill = Rgb(0x6FA8D8),
+                StripHover = Tinted(0x8C8E8C, 0.5f),
+                StripPick = Tinted(0xFF7D00, 0.45f),
+                StripInk = Rgb(0x1C1A1C),
+                ArtEdge = Tinted(0x2C2C30, 0.55f),
+            },
+
+            // Clear Green
+            new()
+            {
+                Panel = Rgb(0x32631D),
+                Card = Rgb(0x264B16),
+                List = Rgb(0x296938),
+                Ink = Rgb(0xE3E3E3),
+                Quiet = Rgb(0xC6C6C6),
+                Heading = Rgb(0xEEE1C5),
+                Fill = Rgb(0xA9D65A),
+                StripHover = Tinted(0x73DB7B, 0.4f),
+                StripPick = Tinted(0xEF9E4A, 0.45f),
+                ArtEdge = Tinted(0x0C2404, 0.45f),
+            },
+
+            // Clear Grey
+            new()
+            {
+                Panel = Rgb(0x3D4248),
+                Card = Rgb(0x2F3237),
+                List = Rgb(0x494D4A),
+                Ink = Rgb(0xE0E0E0),
+                Quiet = Rgb(0xC6C6C6),
+                Heading = Rgb(0xEEE1C5),
+                Fill = Rgb(0xB8C2C8),
+                StripHover = Tinted(0xA0A0A5, 0.35f),
+                StripPick = Tinted(0xEF9E4A, 0.45f),
+            },
+
+            // Clear Pink
+            new()
+            {
+                Light = true,
+                Panel = Rgb(0xE8ACD7),
+                Card = Rgb(0xF1CDE7),
+                List = Rgb(0xEF93D6),
+                Ink = Rgb(0x664466),
+                Quiet = Rgb(0x664466),
+                Heading = Rgb(0x7D523B),
+                Fill = Rgb(0xD98AC0),
+                StripHover = Tinted(0xD655B5, 0.4f),
+                StripPick = Tinted(0xBA2C96, 0.75f),
+                ArtEdge = Tinted(0x5A1048, 0.55f),
+                PickEdge = Tinted(0x5A1048, 0.75f),
+                PickTint = Rgb(0xDB85C2),
+            },
+        };
+
+        private static uint[]? s_dark;
+        private static uint[]? s_darkRule;
+
+        /// <summary>
+        /// Puts every window colour into one theme. Called by <see cref="WindowSkin"/> on the
+        /// tick, and only when the theme changes.
+        /// </summary>
+        internal static void ApplySkin(int theme)
+        {
+            if (s_dark is null)
+            {
+                s_dark = new uint[Skinned.Length];
                 for (int i = 0; i < Skinned.Length; i++)
                 {
-                    s_grey[i] = Skinned[i].Get();
+                    s_dark[i] = Skinned[i].Get();
                 }
 
-                s_greyRule = (uint[])TitleRule.Clone();
+                s_darkRule = (uint[])TitleRule.Clone();
             }
+
+            Seed? seed = Seeds[theme];
 
             for (int i = 0; i < Skinned.Length; i++)
             {
-                Skinned[i].Set(clearBlue ? Skinned[i].ClearBlue : s_grey[i]);
+                Skinned[i].Set(
+                    seed is not null ? Skinned[i].Other(seed)
+                    : theme == WindowSkin.ClearBlue ? Skinned[i].ClearBlue
+                    : s_dark[i]);
             }
 
             // The array is shared by reference with every caller, so its entries are written
             // rather than the array replaced.
-            uint[] rule = clearBlue ? ClearBlueTitleRule : s_greyRule!;
-            for (int i = 0; i < TitleRule.Length && i < rule.Length; i++)
+            for (int i = 0; i < TitleRule.Length; i++)
             {
-                TitleRule[i] = rule[i];
+                TitleRule[i] = seed is null
+                    ? (theme == WindowSkin.ClearBlue ? ClearBlueTitleRule : s_darkRule!)[i]
+                    : i == 1 ? seed.Panel : Mix(seed.Panel, i == 0 ? Black : White, 0.35f);
             }
+        }
+
+        /// <summary>An <c>0xRRGGBB</c> literal at a strength between 0 and 1.</summary>
+        private static uint Tinted(uint hex, float alpha) => Faded(Rgb(hex), alpha);
+
+        /// <summary>One tint laid over another, the way ImGui lays a tint over a picture.</summary>
+        public static uint Times(uint a, uint b)
+        {
+            if (a == White)
+            {
+                return b;
+            }
+
+            uint result = 0u;
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                result |= (((a >> shift) & 0xFFu) * ((b >> shift) & 0xFFu) / 255u) << shift;
+            }
+
+            return result;
         }
 
         /// <summary>Everything disabled is drawn at this strength, nothing invents its own.</summary>
         public const float DisabledAlpha = 0.45f;
+
+        /// <summary>A menu entry that waits on something outside the suite: quieter, still readable, still clickable.</summary>
+        public const float MutedAlpha = 0.6f;
 
         public static uint Faded(uint colour, float alpha) =>
             (colour & 0x00FFFFFFu) | ((uint)MathF.Round(Math.Clamp(alpha, 0f, 1f) * 255f) << 24);
@@ -674,18 +931,14 @@ internal static class Tokens
         /// this is the game's look rather than a defect of ours.
         /// </para>
         /// <para>
-        /// 🔴 Every radius in this class is zero in Clear Blue: the game's Clear Blue windows,
-        /// buttons, fields and boxes are square (measured, design bible §2.2). The grey style
-        /// keeps its rounding.
+        /// 🔴 The radii follow the theme: the game rounds the windows and lists of Dark and
+        /// Light, and leaves the other six square (measured, design bible §2.2).
         /// </para>
         /// </summary>
-        public static float Window => WindowSkin.ClearBlue ? 0f : Px(8f);
-
-        /// <summary>What is left of the window radius once the frame has taken its four pixels.</summary>
-        public static float WindowInner => MathF.Max(0f, Window - Metric.WindowBorder);
+        public static float Window => WindowSkin.Rounded ? Px(8f) : 0f;
 
         /// <summary>The frame around a settings group — between the window and a control.</summary>
-        public static float Group => WindowSkin.ClearBlue ? 0f : Px(6f);
+        public static float Group => WindowSkin.Rounded ? Px(6f) : 0f;
 
         /// <summary>
         /// Control faces: buttons, tabs, the selector, a popup.
@@ -696,10 +949,21 @@ internal static class Tokens
         /// at 0.375 of the window radius; five puts it at 0.63.
         /// </para>
         /// </summary>
-        public static float Control => WindowSkin.ClearBlue ? 0f : Px(5f);
+        public static float Control => WindowSkin.Rounded ? Px(5f) : 0f;
 
         /// <summary>Tick boxes, badges, the bar preview. Same step below Control that Lumen uses.</summary>
-        public static float Small => WindowSkin.ClearBlue ? 0f : Px(3f);
+        public static float Small => WindowSkin.Rounded ? Px(3f) : 0f;
+
+        /// <summary>
+        /// The front of a strip in the menu and in a list, in every theme.
+        /// <para>
+        /// Inside = outside − border − gap gives nothing here: the window comes to 8 − 4 − 4,
+        /// the list to 3 − 9, so neither curve reaches the strip and its radius is free. It
+        /// takes the one its neighbours wear — the game's list and its toggle face are both
+        /// rounded by three pixels (measured off the art, 2026-12-28).
+        /// </para>
+        /// </summary>
+        public static float Strip => Px(3f);
 
         /// <summary>
         /// The party number's plate on a frame. Its own token because it lives on the world,
@@ -764,22 +1028,16 @@ internal static class Tokens
         /// <summary>The window edge: four rings, as measured off the game's own frame.</summary>
         public static float WindowBorder => Line(4f);
 
-        /// <summary>The rule under the title bar. Three pixels, each its own colour.</summary>
-        public static float TitleRuleHeight => Line(3f);
+        /// <summary>The rule under the title bar: the game's own line, four pixels with its shadow.</summary>
+        public static float TitleRuleHeight => Line(4f);
 
         /// <summary>How far the title rule fades out before it reaches the corners.</summary>
         public static float TitleRuleFade => Px(28f);
 
         public static float TitleBarHeight => Px(42f);
 
-        /// <summary>
-        /// How far down the lit top edge of the title bar reaches before it has arrived at the
-        /// surface colour. The game lights the very top and is back to its background well
-        /// before the title text; a wash across the whole bar reads as a panel of its own.
-        /// </summary>
-        public static float TitleBarFade => Px(14f);
-
-        public static float TitleButton => Px(20f);
+        /// <summary>The game's close button, at the size it has there. Also what takes a row off a list.</summary>
+        public static float TitleButton => Px(28f);
 
         /// <summary>
         /// How far a profile row indents its name, to leave the active dot its own column.
@@ -814,15 +1072,36 @@ internal static class Tokens
 
         public static float NavWidth => Px(205f);
         public static float NavItemHeight => Px(35f);
-        public static float NavIndent => Px(16f);
-        public static float NavAccent => Line(2f);
+
+        /// <summary>The icon in front of an entry, how far in it stands, and the room to its name.</summary>
+        public static float NavIcon => Px(24f);
+
+        public static float NavIndent => Px(14f);
+        public static float NavIconGap => Px(10f);
+
+        /// <summary>What the strip of an entry keeps free at the window's edge, and above and below it.</summary>
+        public static float NavStripInset => Px(4f);
+
+        public static float NavStripAir => Px(2f);
         public static float NavCardHeight => Px(64f);
-        public static float NavButtonHeight => Px(34f);
+        public static float NavButtonHeight => Px(30f);
         public static float NavVersionHeight => Px(24f);
 
         public static float TabHeight => Px(31f);
-        public static float TabPaddingX => Px(18f);
-        public static float TabGap => Px(2f);
+        public static float TabPaddingX => Px(22f);
+        public static float TabMinWidth => Px(104f);
+
+        /// <summary>Less than nothing: the slanted ends of the game's tabs reach into one another.</summary>
+        public static float TabGap => Px(-6f);
+
+        /// <summary>
+        /// How far a label moves up on each piece of the game's art. The files carry the
+        /// shadow below the face, so the middle of the face is not the middle of the picture.
+        /// </summary>
+        public static float TabTextLift => Px(1f);
+
+        public static float ButtonTextLift => Px(2f);
+        public static float FieldTextLift => Px(1f);
 
         public static float ModuleHeaderHeight => Px(42f);
 
@@ -844,14 +1123,18 @@ internal static class Tokens
         /// </summary>
         public static float MenuRowHeight => Px(26f);
 
-        public static float ButtonHeight => Px(29f);
-        public static float ButtonPaddingX => Px(12f);
+        public static float ButtonHeight => Px(30f);
+        public static float ButtonPaddingX => Px(18f);
+        public static float ButtonMinWidth => Px(110f);
+
+        /// <summary>How far the veil of a hovered button stays inside the picture, which carries a shadow.</summary>
+        public static float ButtonVeilInset => Px(3f);
 
         public static float SwitchWidth => Px(34f);
         public static float SwitchHeight => Px(17f);
         public static float SwitchKnob => Px(13f);
 
-        public static float CheckBox => Px(15f);
+        public static float CheckBox => Px(18f);
 
         public static float SliderHeight => Px(20f);
         public static float SliderTrack => Px(6f);
@@ -892,6 +1175,9 @@ internal static class Tokens
         /// </summary>
         public static Vector2 SelectorSwatch => Px(60f, 13f);
 
+        /// <summary>The game's arrow, and how far in from the end of the field it stands.</summary>
+        public static float SelectorArrowSide => Px(12f);
+
         /// <summary>The triangle drawn on an arrow button.</summary>
         public static float SelectorGlyph => Px(7f);
 
@@ -901,6 +1187,9 @@ internal static class Tokens
         // --- the popup list an arrow selector can open ---
         public static float PopupGap => Px(3f);
         public static float PopupPadding => Px(6f);
+
+        /// <summary>The frame of the game's list art, which is what an open list keeps free round its rows.</summary>
+        public static float PopupListPadding => Px(9f);
         /// <summary>
         /// A row of the popup list. Raised from 24: LumenUI went 30 → 35 → 40 screen px on
         /// its own list rows because cramped ones were rejected twice, and 24 sat below even
@@ -910,7 +1199,7 @@ internal static class Tokens
         public static float PopupSearchHeight => Px(26f);
 
         /// <summary>How many rows the list shows before it starts to scroll.</summary>
-        public const int PopupRows = 7;
+        public const int PopupRows = 9;
 
         /// <summary>
         /// How wide a popup list may get. A list of names needs the width of the longest name,
@@ -928,7 +1217,6 @@ internal static class Tokens
 
         /// <summary>One tick box in the paste panel to the next.</summary>
         public static float FieldGap => Px(9f);
-
 
         /// <summary>
         /// Settings are laid out on a two-column grid. A control fills one column and never
@@ -969,7 +1257,7 @@ internal static class Tokens
         /// <summary>
         /// Head rule to the first row.
         /// </summary>
-        public static float GroupRuleGap => Px(16f);
+        public static float GroupRuleGap => Px(12f);
 
         // --- the vertical rhythm of a settings screen ---
         // Two values now — everything between rows is the ladder. The head gap stays its own
@@ -1128,9 +1416,9 @@ internal static class Tokens
         public static float MeterTitleFade => WorldPx(12f);
 
         /// <summary>The four buttons in the meter's title bar, and the room between them.</summary>
-        public static float MeterIcon => WorldPx(16f);
+        public static float MeterIcon => WorldPx(22f);
 
-        public static float MeterIconGap => WorldPx(10f);
+        public static float MeterIconGap => WorldPx(6f);
 
         /// <summary>Between the meter's edge and its card, and around the title text.</summary>
         public static float MeterPad => WorldPx(8f);
@@ -1139,9 +1427,18 @@ internal static class Tokens
         public static float MeterCardPad => WorldPx(4f);
 
         /// <summary>The meter's own corners (the window's 8), its card's, and each bar's.</summary>
-        public static float MeterRadius => WindowSkin.ClearBlue ? 0f : WorldPx(8f);
+        public static float MeterRadius => WindowSkin.Rounded ? WorldPx(8f) : 0f;
 
-        public static float MeterCardRadius => WindowSkin.ClearBlue ? 0f : WorldPx(6f);
+        /// <summary>
+        /// The surface under the game's edge: rounder than the plain one and, in the Clear
+        /// themes, a little smaller, so that nothing of it stands out past the edge.
+        /// </summary>
+        public static float MeterRimRadius =>
+            WindowSkin.Rounded ? WorldPx(10f) : WindowSkin.Clear ? 0f : WorldPx(6f);
+
+        public static float MeterRimInset => WindowSkin.Clear ? WorldPx(2f) : 0f;
+
+        public static float MeterCardRadius => WindowSkin.Rounded ? WorldPx(6f) : 0f;
 
         public static float MeterBarRadius => WorldPx(3f);
 

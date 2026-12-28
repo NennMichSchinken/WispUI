@@ -194,7 +194,7 @@ internal sealed class ProfileScreen
                     ImGui.GetWindowDrawList(),
                     Ink.Role.Body,
                     new Vector2(textX, Chrome.CenterY(rowY, Chrome.RowHeight(), Ink.Role.Body)),
-                    active ? Tokens.Col.GoldHi : Tokens.Col.Ink,
+                    active ? Tokens.Col.InkAccent : Tokens.Col.Ink,
                     profile.Name);
             }
 
