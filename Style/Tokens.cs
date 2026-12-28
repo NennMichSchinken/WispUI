@@ -345,15 +345,15 @@ internal static class Tokens
         /// a bright name on a bright bar is unreadable without something behind it.
         /// <para>
         /// Two layers, not one. A single hard copy at three quarters black read as a second,
-        /// dirty letter offset from the first rather than as a shadow (Florian, 2026-09-12);
-        /// a near one and a fainter far one fall off instead of stopping, which is what makes
-        /// it read as shade.
+        /// dirty letter offset from the first rather than as a shadow (Florian, 2026-09-12).
+        /// The second layer used to lie two pixels further out and read as blur; it is now a
+        /// faint line hugging the letter on all four sides (Florian, 2026-12-28, sample C).
         /// </para>
         /// </summary>
         public static readonly uint HudTextShadow = 0x8C000000u;
 
-        /// <summary>The second, wider and fainter layer of the same shadow.</summary>
-        public static readonly uint HudTextShadowFar = 0x46000000u;
+        /// <summary>The faint line round the letter that the shadow stands on.</summary>
+        public static readonly uint HudTextHalo = 0x6E000000u;
 
         /// <summary>
         /// The outline, which is a different job from the shadow and therefore a different

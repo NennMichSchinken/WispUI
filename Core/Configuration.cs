@@ -12,7 +12,7 @@ namespace WispUI.Core;
 public sealed class Configuration : IPluginConfiguration
 {
     /// <summary>Bump this whenever the stored shape changes, and add a step to <see cref="Migrate"/>.</summary>
-    public const int CurrentVersion = 23;
+    public const int CurrentVersion = 24;
 
     /// <summary>How long the configuration may sit unsaved before it is written to disk.</summary>
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
@@ -184,28 +184,27 @@ public sealed class Configuration : IPluginConfiguration
     // frame (§7). One face for the HUD is a performance decision as much as a design one.
 
     /// <summary>
-    /// Which face the HUD is lettered in. Axis is the game's interface face and the suite's
-    /// own; it is also light, which is what prompted the choice (Florian, 2026-09-12).
+    /// Which face the HUD is lettered in. Axis, the game's interface face and the suite's own,
+    /// since the windows wear the game's art (Florian, 2026-12-28). DM Sans before that.
     /// </summary>
-    public string FontName { get; set; } = "DM Sans";
+    public string FontName { get; set; } = Style.FontLibrary.DefaultName;
 
     /// <summary>
-    /// How heavily the face is laid down. Medium by default, not Normal: against a black
-    /// edge every face reads thinner than it is, and the first build shipped at Normal was
-    /// called thin for every face including the one brought in to compare against
-    /// (Florian, 2026-09-12).
+    /// How heavily the face is laid down. Normal by default: a heavier step smears the game's
+    /// bitmap letters sideways. It was Medium while a black outline was the default, against
+    /// which every face reads thinner than it is.
     /// </summary>
-    public int TextWeight { get; set; } = 1;
+    public int TextWeight { get; set; }
 
     /// <summary>
     /// What is drawn behind HUD text so it reads over the world.
     /// <para>
-    /// Shadow by default, which is what the frames shipped with. Outline is the game's own
+    /// Shadow by default (Florian, 2026-12-28, sample C). Outline is the game's own
     /// floating-text look, and what a bright background needs; None is for anyone who finds
     /// both noisy (Florian, 2026-09-12).
     /// </para>
     /// </summary>
-    public int TextEdge { get; set; } = 2;
+    public int TextEdge { get; set; } = 1;
 
     /// <summary>
     /// The chosen edge, as the value the drawing code wants. Internal, which is also what
@@ -1223,8 +1222,11 @@ public sealed class Configuration : IPluginConfiguration
 
         public float BarSpacing { get; set; } = 3f;
 
-        /// <summary>One size for everything written on a bar — one font handle, not three.</summary>
-        public float TextSize { get; set; } = 14f;
+        /// <summary>
+        /// One size for everything written on a bar — one font handle, not three. 16 is
+        /// Axis's own, so it is sharp there; 14 was a shrunk 16.
+        /// </summary>
+        public float TextSize { get; set; } = 16f;
 
         /// <summary>0 = job icon, 1 = the job's three letters, 2 = nothing.</summary>
         public int JobMark { get; set; }
@@ -1276,7 +1278,7 @@ public sealed class Configuration : IPluginConfiguration
             this.BarOpacity = Bounded(this.BarOpacity, MinBarOpacity, 1f, 1f);
             this.BarHeight = Bounded(this.BarHeight, MinMeterBarHeight, MaxMeterBarHeight, 26f);
             this.BarSpacing = Bounded(this.BarSpacing, 0f, MaxFrameSpacing, 3f);
-            this.TextSize = Bounded(this.TextSize, MinTextSize, MaxTextSize, 14f);
+            this.TextSize = Bounded(this.TextSize, MinTextSize, MaxTextSize, 16f);
             this.BarStyleName ??= Data.BarStyles.DefaultName;
             this.ColourMode = Math.Clamp(this.ColourMode, 0, 1);
             this.JobMark = Math.Clamp(this.JobMark, 0, 2);
@@ -2065,6 +2067,27 @@ public sealed class Configuration : IPluginConfiguration
             for (int i = 0; i < config.Profiles.Items.Count; i++)
             {
                 config.Profiles.Items[i].PartyFrames.Legacy = true;
+            }
+        }
+
+        // Version 24: the lettering the plugin ships with changed from DM Sans, Medium, in a
+        // black outline to the game's own face, Normal, with a soft shadow. Weight and edge
+        // still exactly as shipped were nobody's choice, so they move whatever the face is —
+        // Medium is what blurred the game's faces. The face itself moves only from the old
+        // default, and the meter's text from 14 to 16, where the new one is sharp.
+        if (config.Version < 24 && config.TextWeight == 1 && config.TextEdge == 2)
+        {
+            config.TextWeight = 0;
+            config.TextEdge = 1;
+
+            if (config.FontName == "DM Sans")
+            {
+                config.FontName = Style.FontLibrary.DefaultName;
+            }
+
+            if (config.FontName == Style.FontLibrary.DefaultName && config.CombatTracker.TextSize == 14f)
+            {
+                config.CombatTracker.TextSize = 16f;
             }
         }
     }

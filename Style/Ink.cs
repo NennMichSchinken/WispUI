@@ -29,6 +29,13 @@ internal static class Ink
     /// </summary>
     private static readonly ImFontPtr[] HudFonts = new ImFontPtr[4];
     private static readonly float[] HudPx = new float[4];
+
+    /// <summary>
+    /// The size each of those faces really came out at. One of the game's faces asked for at
+    /// 13 pixels is 12.8, and written "at 13" every letter was stretched by the difference
+    /// and went soft (2026-12-28).
+    /// </summary>
+    private static readonly float[] HudReal = new float[4];
     private static int s_hudCount;
 
     internal enum Role
@@ -69,6 +76,7 @@ internal static class Ink
             {
                 HudFonts[s_hudCount] = ImGui.GetFont();
                 HudPx[s_hudCount] = Style.Fonts.HudSizeAt(i);
+                HudReal[s_hudCount] = ImGui.GetFontSize();
             }
 
             s_hudCount++;
@@ -122,7 +130,7 @@ internal static class Ink
     {
         for (int i = 0; i < Scalable.Length; i++)
         {
-            if (Sizes[(int)Scalable[i]] >= pixels)
+            if (Sizes[(int)Scalable[i]] + OwnSizeReach > pixels)
             {
                 return Scalable[i];
             }
@@ -130,6 +138,13 @@ internal static class Ink
 
         return Role.ScreenTitle;
     }
+
+    /// <summary>How near a wish has to be to a face's own size to be written at exactly that.</summary>
+    private const float OwnSizeReach = 0.5f;
+
+    /// <summary>The size to write at: the face's own when the wish is that close, or the wish.</summary>
+    private static float OwnSize(float pixels, float native) =>
+        MathF.Abs(native - pixels) < OwnSizeReach ? native : pixels;
 
     /// <summary>
     /// Which held HUD face to write this size in: the one built closest to it, which is
@@ -164,7 +179,7 @@ internal static class Ink
     {
         int i = HudIndex(pixels);
         ImFontPtr font = i >= 0 ? HudFonts[i] : Fonts[(int)RoleFor(pixels)];
-        float native = i >= 0 ? HudPx[i] : Sizes[(int)RoleFor(pixels)];
+        float native = i >= 0 ? HudReal[i] : Sizes[(int)RoleFor(pixels)];
 
         if (native <= 0f || font.IsNull)
         {
@@ -178,7 +193,7 @@ internal static class Ink
         float width = ImGui.CalcTextSize(text).X;
         ImGui.PopFont();
 
-        return width * (pixels / native);
+        return width * (OwnSize(pixels, native) / native);
     }
 
     /// <summary>
@@ -203,7 +218,7 @@ internal static class Ink
     {
         int i = HudIndex(pixels);
         ImFontPtr font = i >= 0 ? HudFonts[i] : Fonts[(int)RoleFor(pixels)];
-        float native = i >= 0 ? HudPx[i] : Sizes[(int)RoleFor(pixels)];
+        float native = i >= 0 ? HudReal[i] : Sizes[(int)RoleFor(pixels)];
 
         if (native > 0f && !font.IsNull)
         {
@@ -213,7 +228,7 @@ internal static class Ink
             {
                 // Y0 and Y1 are the digit's top and bottom measured from where the line
                 // starts, in the face's own size — so they scale with everything else.
-                float middle = (glyph.Y0 + glyph.Y1) * 0.5f * (pixels / native);
+                float middle = (glyph.Y0 + glyph.Y1) * 0.5f * (OwnSize(pixels, native) / native);
 
                 return centreY - middle;
             }
@@ -233,15 +248,23 @@ internal static class Ink
     {
         float offset = EdgeWidth(pixels);
 
+        // Whole pixels, for the letters and their edge alike: half a pixel of difference
+        // between the two is what a smeared edge is made of.
+        pos = Snap(pos, 0f, 0f);
+
         switch (edge)
         {
             case TextEdge.Shadow:
-                DrawScaled(dl, pixels, Snap(pos, offset * 2f, offset * 2f), Style.Tokens.Col.HudTextShadowFar, text);
-                DrawScaled(dl, pixels, Snap(pos, offset, offset), Style.Tokens.Col.HudTextShadow, text);
+                uint halo = Style.Tokens.Col.Faded(Style.Tokens.Col.HudTextHalo, Opacity(colour));
+                DrawScaled(dl, pixels, Snap(pos, -offset, 0f), halo, text);
+                DrawScaled(dl, pixels, Snap(pos, offset, 0f), halo, text);
+                DrawScaled(dl, pixels, Snap(pos, 0f, -offset), halo, text);
+                DrawScaled(dl, pixels, Snap(pos, 0f, offset), halo, text);
+                DrawScaled(dl, pixels, Snap(pos, offset, offset), Style.Tokens.Col.Faded(Style.Tokens.Col.HudTextShadow, Opacity(colour)), text);
                 break;
 
             case TextEdge.Outline:
-                uint dark = Style.Tokens.Col.HudTextOutline;
+                uint dark = Style.Tokens.Col.Faded(Style.Tokens.Col.HudTextOutline, Opacity(colour));
 
                 // The four sides, then the four corners. At one pixel the corners land where
                 // the sides already are and cost nothing but four draws — but the width grows
@@ -281,6 +304,7 @@ internal static class Ink
     public static void DrawNote(ImDrawListPtr dl, float pixels, Vector2 pos, uint colour, string text, TextEdge edge)
     {
         float offset = EdgeWidth(pixels);
+        pos = Snap(pos, 0f, 0f);
 
         if (edge == TextEdge.Shadow)
         {
@@ -289,6 +313,33 @@ internal static class Ink
 
         DrawInterface(dl, pixels, pos, colour, text);
     }
+
+    /// <summary>
+    /// The nearest size the interface face is sharp at, when one is close by. For a size the
+    /// layout derives ("two smaller than the text"), where a pixel either way matters to
+    /// nobody and a resampled glyph does. A size the player set is never moved.
+    /// </summary>
+    public static float Crisp(float pixels)
+    {
+        float best = pixels;
+        float distance = CrispReach;
+
+        for (int i = (int)Role.Title; i <= (int)Role.Small; i++)
+        {
+            float away = MathF.Abs(Sizes[i] - pixels);
+
+            if (!Fonts[i].IsNull && away <= distance)
+            {
+                distance = away;
+                best = Sizes[i];
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>How far <see cref="Crisp"/> may move a size, in pixels.</summary>
+    private const float CrispReach = 1.5f;
 
     /// <summary>How wide a string is at this size in the interface face.</summary>
     public static float MeasureNote(float pixels, string text)
@@ -305,7 +356,7 @@ internal static class Ink
         float width = ImGui.CalcTextSize(text).X;
         ImGui.PopFont();
 
-        return width * (pixels / native);
+        return width * (OwnSize(pixels, native) / native);
     }
 
     private static void DrawInterface(ImDrawListPtr dl, float pixels, Vector2 pos, uint colour, string text)
@@ -318,7 +369,7 @@ internal static class Ink
             return;
         }
 
-        dl.AddText(Fonts[role], pixels, pos, colour, text);
+        dl.AddText(Fonts[role], OwnSize(pixels, Sizes[role]), pos, colour, text);
     }
 
     /// <summary>Writes a string at a chosen pixel size, in the face the HUD was set to.</summary>
@@ -328,7 +379,7 @@ internal static class Ink
 
         if (i >= 0)
         {
-            dl.AddText(HudFonts[i], pixels, pos, colour, text);
+            dl.AddText(HudFonts[i], OwnSize(pixels, HudReal[i]), pos, colour, text);
             return;
         }
 
@@ -365,13 +416,16 @@ internal static class Ink
         return pixels < 28f ? scaled : scaled * 2f;
     }
 
+    /// <summary>How opaque a colour is, so a faded text fades its shadow with it.</summary>
+    private static float Opacity(uint colour) => (colour >> 24) / 255f;
+
     /// <summary>
     /// A position nudged by whole pixels. The nudge is rounded, not the result: the text's own
     /// position is where the layout put it, and moving it to a pixel boundary here would move
     /// the letters rather than the edge under them.
     /// </summary>
     private static Vector2 Snap(Vector2 pos, float dx, float dy) =>
-        new(pos.X + MathF.Round(dx), pos.Y + MathF.Round(dy));
+        new(MathF.Round(pos.X + dx), MathF.Round(pos.Y + dy));
 
     /// <summary>
     /// How tall a string comes out when it is allowed to break at a given width.

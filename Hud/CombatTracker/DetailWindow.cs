@@ -184,9 +184,9 @@ internal sealed class DetailWindow
 
     private float Body => Tokens.WorldPx(m_config.CombatTracker.TextSize);
 
-    private float Small => Tokens.WorldPx(MathF.Max(Configuration.MinTextSize, m_config.CombatTracker.TextSize - 2f));
+    private float Small => Ink.Crisp(Tokens.WorldPx(MathF.Max(Configuration.MinTextSize, m_config.CombatTracker.TextSize - 2f)));
 
-    private float Big => Tokens.WorldPx(m_config.CombatTracker.TextSize + 4f);
+    private float Big => Ink.Crisp(Tokens.WorldPx(m_config.CombatTracker.TextSize + 4f));
 
     private float TitlePx => Tokens.WorldPx(m_config.CombatTracker.TitleTextSize);
 

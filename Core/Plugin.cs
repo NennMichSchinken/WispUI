@@ -264,7 +264,7 @@ public sealed class Plugin : IDalamudPlugin
         // while its module is off, so it never costs a handle nobody draws with.
         Span<float> sizes = stackalloc float[2];
         sizes[0] = m_config.CombatTrackerEnabled ? Tokens.WorldPx(m_config.CombatTracker.TextSize) : 0f;
-        sizes[1] = m_config.QuickDispelEnabled ? Tokens.WorldPx(m_config.QuickDispel.SquareSize * Tokens.Metric.DispelNumberShare) : 0f;
+        sizes[1] = m_config.QuickDispelEnabled ? Hud.QuickDispel.QuickDispelElement.NumberSize(m_config) : 0f;
 
         Fonts.SyncHud(!m_config.HasPendingChanges, m_config.FontName, HudText.WeightAt(m_config.TextWeight), sizes);
     }
