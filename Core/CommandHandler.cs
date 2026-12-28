@@ -8,6 +8,9 @@ namespace WispUI.Core;
 /// <summary>Owns the slash commands and hands them back cleanly on unload.</summary>
 internal sealed class CommandHandler : IDisposable
 {
+    /// <summary>How long "/wisp test" lights the cleanse marks and squares.</summary>
+    private const int TestSeconds = 15;
+
     private readonly ConfigWindow m_window;
 
     public CommandHandler(ConfigWindow window)
@@ -43,14 +46,23 @@ internal sealed class CommandHandler : IDisposable
             // The cast bar's nodes, for when a patch moves the one the slide window sits on.
             NativeUi.DumpCastBar();
 
-            // The party list's highlights, which the Legacy marks are made from.
-            NativeUi.DumpPartyGlow();
+            // Who the party list shows, what is removable on them, and where our marks are.
+            NativeUi.DumpPartyRows();
 
             // The art of a few open game windows, which the Clear Blue style is drawn from.
             NativeUi.DumpWindowArt();
 
             // What IINACT really sends: one CombatData push and a sample of log lines.
             Hud.CombatTracker.IinactClient.RequestDump();
+            return;
+        }
+
+        // Pretends for a few seconds that everybody carries something removable, through the
+        // same path a real effect takes. Removable effects are rare enough that a broken mark
+        // went unnoticed for three months.
+        if (arguments.Trim().Equals("test", StringComparison.OrdinalIgnoreCase))
+        {
+            Hud.PartyFrames.PartySnapshot.TestDispels(TestSeconds);
             return;
         }
 

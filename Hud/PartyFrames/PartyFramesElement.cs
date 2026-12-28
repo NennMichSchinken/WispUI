@@ -32,11 +32,11 @@ internal sealed class PartyFramesElement : HudElement, IDisposable
     private readonly PartySnapshot m_preview = new();
 
     /// <summary>
-    /// The mark each row of the game's list should wear this frame, top to bottom — the
-    /// colour with its strength as alpha, zero for none. Worked out in <see cref="Collect"/>
-    /// from the shared party pass, and handed to the game's list right before it draws.
+    /// The mark each row of the game's list should wear this frame — the colour with its
+    /// strength as alpha, zero for none. Worked out in <see cref="Collect"/> from the shared
+    /// party pass, and handed to the game's list right before it draws.
     /// </summary>
-    private readonly uint[] m_marks = new uint[PartySnapshot.Capacity];
+    private readonly uint[] m_marks = new uint[NativeUi.PartyRows];
 
     public PartyFramesElement(Configuration config, PartySnapshot party)
     {
@@ -110,25 +110,26 @@ internal sealed class PartyFramesElement : HudElement, IDisposable
         Configuration.PartyFramesConfig cfg = m_config.PartyFrames;
         bool cleanse = cfg.ShowCleanseMark && (!cfg.CleanseOnlyWhenAble || CanCleanseNow());
         PartyMemberSnapshot[] members = m_snapshot.Members;
+        Array.Clear(m_marks);
 
-        for (int i = 0; i < m_marks.Length; i++)
+        for (int i = 0; i < m_snapshot.Count; i++)
         {
-            m_marks[i] = 0u;
+            ref PartyMemberSnapshot member = ref members[i];
 
-            if (i >= m_snapshot.Count)
+            // 🔴 The row the game says this person is on, never their place in our own count:
+            // the two part ways as soon as somebody is listed whom we could not read.
+            if (member.ListRow < 0 || member.ListRow >= m_marks.Length)
             {
                 continue;
             }
 
-            ref PartyMemberSnapshot member = ref members[i];
-
             if (cfg.ShowRaiseMark && member.RaiseRemaining > 0f)
             {
-                m_marks[i] = Tokens.Col.Faded(cfg.RaiseColour, cfg.RaiseOpacity);
+                m_marks[member.ListRow] = Tokens.Col.Faded(cfg.RaiseColour, cfg.RaiseOpacity);
             }
-            else if (cleanse && member.HasDispellable)
+            else if (cleanse && member.HasDispellable && member.Hp > 0)
             {
-                m_marks[i] = Tokens.Col.Faded(cfg.CleanseColour, cfg.CleanseOpacity);
+                m_marks[member.ListRow] = Tokens.Col.Faded(cfg.CleanseColour, cfg.CleanseOpacity);
             }
         }
     }
