@@ -77,10 +77,12 @@ internal static class WindowSkin
             return;
         }
 
-        s_settled = true;
+        // Settled only once all of it is through, so a swap that broke off is tried again.
+        s_settled = false;
         Theme = theme;
         GameArt.Use(theme);
         WindowArt.Use(theme);
         Tokens.Col.ApplySkin(theme);
+        s_settled = true;
     }
 }
