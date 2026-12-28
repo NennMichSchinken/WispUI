@@ -376,9 +376,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         // Entering a duty, never leaving one. Read as a change of state on every tick, so
         // the flags settling a moment after the zone change is simply the tick they change on.
-        bool inDuty = Services.Condition[ConditionFlag.BoundByDuty]
-            || Services.Condition[ConditionFlag.BoundByDuty56]
-            || Services.Condition[ConditionFlag.BoundByDuty95];
+        bool inDuty = InDuty();
 
         if (cfg.AutoResetInDuty && inDuty && !m_wasInDuty)
         {
@@ -559,9 +557,16 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         m_details.Draw(home, size);
     }
 
+    /// <summary>In a dungeon, a raid, a PvP match or anything else one enters as a duty.</summary>
+    private static bool InDuty() => Services.Condition[ConditionFlag.BoundByDuty]
+        || Services.Condition[ConditionFlag.BoundByDuty56]
+        || Services.Condition[ConditionFlag.BoundByDuty95];
+
     /// <summary>
     /// Works out how bright the meter is in this frame and where it stands. Awake while there
     /// is something to look at or to do; dead counts, because the fight goes on without you.
+    /// So does all of a duty: a meter that darkens between two pulls only to come back is
+    /// movement nobody asked for (Florian, 2026-12-28).
     /// Standing at its saved place while anything arranges it, or the drag would save the
     /// wander along with the place.
     /// </summary>
@@ -572,6 +577,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         bool awake = arranging
             || m_pointedAt
             || this.TestMode
+            || InDuty()
             || Services.Condition[ConditionFlag.InCombat]
             || Services.Condition[ConditionFlag.Unconscious];
 

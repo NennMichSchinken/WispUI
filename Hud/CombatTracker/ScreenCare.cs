@@ -5,8 +5,8 @@ using Dalamud.Bindings.ImGui;
 namespace WispUI.Hud.CombatTracker;
 
 /// <summary>
-/// Keeps the meter from burning into an OLED screen (Florian, 2026-12-28): out of combat it
-/// goes dark by itself, and all the time it wanders by a pixel a minute, so neither its light
+/// Keeps the meter from burning into an OLED screen (Florian, 2026-12-28): out of combat
+/// and outside a duty it goes dark by itself, and all the time it wanders by a pixel a minute, so neither its light
 /// nor its sharp edges stay on the same pixels for an evening.
 /// <para>
 /// 🔴 Nothing in here may jump. The dark comes over seconds and goes again over most
