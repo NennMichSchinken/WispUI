@@ -135,7 +135,8 @@ internal static class Strings
 
     // --- Disabled-state explanations -----------------------------------------
     // One short line each. A disabled control owes a reason, not a paragraph.
-    public const string DefaultsDisabled = "Nothing to reset yet.";
+    public const string DefaultsConfirm = "Reset this tab?";
+    public const string DefaultsHint = "Puts the settings on this tab back to their defaults. Modules stay on, and nothing moves on the screen.";
     public const string SelectorAtStart = "Start of the list.";
     public const string SelectorAtEnd = "End of the list.";
 

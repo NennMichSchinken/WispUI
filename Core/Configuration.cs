@@ -1443,6 +1443,104 @@ public sealed class Configuration : IPluginConfiguration
         return clean;
     }
 
+    // --- back to how it ships -------------------------------------------------
+    // One method per settings tab, for the Defaults button in its header. Two things are
+    // never touched, because neither is a matter of taste: whether something is switched on,
+    // and where the player put it on the screen.
+
+    /// <summary>Global, Base: size, window look, info bar entry and lettering.</summary>
+    internal void ResetGlobal()
+    {
+        var shipped = new Configuration();
+        this.Scale = shipped.Scale;
+        this.WindowStyle = shipped.WindowStyle;
+        this.ShowInfoBarEntry = shipped.ShowInfoBarEntry;
+        this.FontName = shipped.FontName;
+        this.TextWeight = shipped.TextWeight;
+        this.TextEdge = shipped.TextEdge;
+        this.MarkDirty();
+    }
+
+    /// <summary>Global, Colours: every job and role back on the shipped palette.</summary>
+    internal void ResetColours()
+    {
+        this.JobColours.Clear();
+        this.RoleColours.Clear();
+        this.ApplyPalette();
+        this.MarkDirty();
+    }
+
+    /// <summary>Party list, Base: both marks.</summary>
+    internal void ResetMarks()
+    {
+        var shipped = new PartyFramesConfig();
+        this.PartyFrames.CleanseColour = shipped.CleanseColour;
+        this.PartyFrames.CleanseOpacity = shipped.CleanseOpacity;
+        this.PartyFrames.CleanseOnlyWhenAble = shipped.CleanseOnlyWhenAble;
+        this.PartyFrames.RaiseColour = shipped.RaiseColour;
+        this.PartyFrames.RaiseOpacity = shipped.RaiseOpacity;
+        this.MarkDirty();
+    }
+
+    internal void ResetQuickDispel()
+    {
+        this.QuickDispel = new QuickDispelConfig
+        {
+            PositionX = this.QuickDispel.PositionX,
+            PositionY = this.QuickDispel.PositionY,
+        };
+        this.MarkDirty();
+    }
+
+    internal void ResetQualityOfLife()
+    {
+        this.QualityOfLife = new QualityOfLifeConfig
+        {
+            SlidecastEnabled = this.QualityOfLife.SlidecastEnabled,
+            CursorRingEnabled = this.QualityOfLife.CursorRingEnabled,
+        };
+        this.MarkDirty();
+    }
+
+    /// <summary>Combat tracker, Base: the bars, what they say, and when a fight starts over.</summary>
+    internal void ResetMeterBase()
+    {
+        var shipped = new CombatTrackerConfig();
+        CombatTrackerConfig cfg = this.CombatTracker;
+        cfg.BarStyleName = shipped.BarStyleName;
+        cfg.ColourMode = shipped.ColourMode;
+        cfg.BarOpacity = shipped.BarOpacity;
+        cfg.SmoothBars = shipped.SmoothBars;
+        cfg.JobMark = shipped.JobMark;
+        cfg.JobIconStyle = shipped.JobIconStyle;
+        cfg.ShowRanks = shipped.ShowRanks;
+        cfg.ShortNumbers = shipped.ShortNumbers;
+        cfg.TextSize = shipped.TextSize;
+        cfg.OnlyInCombat = shipped.OnlyInCombat;
+        cfg.AutoResetInDuty = shipped.AutoResetInDuty;
+        cfg.ConfirmReset = shipped.ConfirmReset;
+        cfg.EndEncounterOnReset = shipped.EndEncounterOnReset;
+        cfg.AutoEndCombat = shipped.AutoEndCombat;
+        this.MarkDirty();
+    }
+
+    /// <summary>Combat tracker, Layout: its size and how it sits on the screen, not where.</summary>
+    internal void ResetMeterLayout()
+    {
+        var shipped = new CombatTrackerConfig();
+        CombatTrackerConfig cfg = this.CombatTracker;
+        cfg.Width = shipped.Width;
+        cfg.Height = shipped.Height;
+        cfg.BarHeight = shipped.BarHeight;
+        cfg.BarSpacing = shipped.BarSpacing;
+        cfg.TitleHeight = shipped.TitleHeight;
+        cfg.TitleTextSize = shipped.TitleTextSize;
+        cfg.ShowRim = shipped.ShowRim;
+        cfg.BackgroundOpacity = shipped.BackgroundOpacity;
+        cfg.Locked = shipped.Locked;
+        this.MarkDirty();
+    }
+
     /// <summary>Hands the stored palette to the lookup every bar reads its colour from.</summary>
     internal void ApplyPalette() => Data.Jobs.Apply(this.JobColours, this.RoleColours);
 

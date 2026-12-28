@@ -1283,19 +1283,89 @@ internal sealed class ConfigWindow : Window
             Ink.Draw(dl, Ink.Role.Small, new Vector2(x, Chrome.CenterY(top, height, Ink.Role.Small)), Tokens.Col.InkFaint, state);
         }
 
-        // Right to left: Defaults sits outermost, so it stays in the same place on every
-        // screen whether or not a clipboard is present.
         float buttonY = MathF.Round(top + ((height - Tokens.Metric.ButtonHeight) * 0.5f));
-        float cursor = right - Tokens.Metric.SectionPaddingX - Chrome.MeasureButton(Strings.Defaults);
 
-        // Not on the release notes: there is nothing there to put back to a default, and a
-        // button greyed out for that reason is furniture.
-        if (m_screen != Screen.News)
+        // Not where there is nothing to put back: the release notes, the profiles, the
+        // tracker's setup page — and not on the bindings, whose default is an empty list, so
+        // the button would throw away spells somebody picked by hand.
+        if (this.HasDefaults())
         {
-            Chrome.Button(IdDefaults, Strings.Defaults, cursor, buttonY, false, Strings.DefaultsDisabled);
+            // Asks once more in its own place: what it does cannot be taken back.
+            int page = ((int)m_screen * TabIds.Length) + m_tabIndex[(int)m_screen];
+            bool asking = m_defaultsPage == page && Environment.TickCount64 < m_defaultsUntil;
+            string label = asking ? Strings.DefaultsConfirm : Strings.Defaults;
+            float at = right - Tokens.Metric.SectionPaddingX - Chrome.MeasureButton(label);
+
+            // A double click is one click here: the second half of it is not an answer to a
+            // question that had no time to be read.
+            bool tooSoon = asking && m_defaultsUntil - Environment.TickCount64 > DefaultsAskMs - DefaultsReadMs;
+
+            if (Chrome.Button(IdDefaults, label, at, buttonY, true, primary: asking) && !tooSoon)
+            {
+                m_defaultsPage = asking ? -1 : page;
+                m_defaultsUntil = Environment.TickCount64 + DefaultsAskMs;
+
+                if (asking)
+                {
+                    this.ResetPage();
+                }
+            }
+
+            Chrome.TooltipOnHover(Strings.DefaultsHint);
         }
 
         return top + height;
+    }
+
+    /// <summary>How long the Defaults button waits for the second click.</summary>
+    private const long DefaultsAskMs = 4000;
+
+    /// <summary>How long the question has to stand before a click counts as the answer.</summary>
+    private const long DefaultsReadMs = 500;
+
+    /// <summary>The page the Defaults button is asking about, or -1, and until when.</summary>
+    private int m_defaultsPage = -1;
+    private long m_defaultsUntil;
+
+    private bool HasDefaults() => m_screen switch
+    {
+        Screen.News or Screen.Profile => false,
+        Screen.CombatTracker => !m_combatTracker.ShowsWizard,
+        Screen.PartyFrames => !this.OnBindingsTab(),
+        _ => true,
+    };
+
+    /// <summary>Puts the tab on show back to how it ships.</summary>
+    private void ResetPage()
+    {
+        bool first = m_tabIndex[(int)m_screen] == 0;
+
+        switch (m_screen)
+        {
+            case Screen.Global when first:
+                m_config.ResetGlobal();
+                Scaling.Request(m_config.Scale);
+                this.InfoBarPreferenceChanged?.Invoke();
+                break;
+            case Screen.Global:
+                m_config.ResetColours();
+                break;
+            case Screen.PartyFrames:
+                m_config.ResetMarks();
+                break;
+            case Screen.QuickDispel:
+                m_config.ResetQuickDispel();
+                break;
+            case Screen.CombatTracker when first:
+                m_config.ResetMeterBase();
+                break;
+            case Screen.CombatTracker:
+                m_config.ResetMeterLayout();
+                break;
+            case Screen.QualityOfLife:
+                m_config.ResetQualityOfLife();
+                break;
+        }
     }
 
     private void DrawContent(float left, float right, float top, float bottom)
