@@ -1158,6 +1158,7 @@ public sealed class Configuration : IPluginConfiguration
             this.BarStyleName ??= Data.BarStyles.DefaultName;
             this.ShieldStyleName ??= Data.BarStyles.ShieldDefaultName;
             this.Mouseover ??= new MouseoverSet();
+            this.Mouseover.Sanitise();
         }
 
         /// <summary>

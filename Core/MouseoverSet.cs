@@ -66,6 +66,42 @@ public sealed class MouseoverSet
         return list;
     }
 
+    /// <summary>The most spells kept for one job. No job has half as many to aim at somebody.</summary>
+    private const int MaxSpells = 64;
+
+    /// <summary>
+    /// Takes out what must never be asked: a missing list, a missing entry, a job that cannot
+    /// exist, and a list longer than any job could fill.
+    /// <para>
+    /// 🔴 A profile code is somebody else's input, and <see cref="For"/> runs on every tick.
+    /// A code holding an empty list threw there every time, before anything else on the tick
+    /// had its turn, and it was saved — so a restart did not help (audit 2026-12-28).
+    /// </para>
+    /// </summary>
+    internal void Sanitise()
+    {
+        this.ByJob ??= new Dictionary<uint, List<MouseoverSpell>>();
+
+        foreach (uint job in new List<uint>(this.ByJob.Keys))
+        {
+            List<MouseoverSpell>? list = this.ByJob[job];
+
+            // The game keeps a job in one byte.
+            if (list is null || job > byte.MaxValue)
+            {
+                this.ByJob.Remove(job);
+                continue;
+            }
+
+            list.RemoveAll(static spell => spell is null);
+
+            if (list.Count > MaxSpells)
+            {
+                list.RemoveRange(MaxSpells, list.Count - MaxSpells);
+            }
+        }
+    }
+
     /// <summary>
     /// One shared empty list, handed out for reading only. Built once because
     /// <see cref="For"/> runs on every tick and must not allocate.
