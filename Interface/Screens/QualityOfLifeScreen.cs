@@ -27,6 +27,9 @@ internal sealed class QualityOfLifeScreen
     private const string IdRingSize = "##wisp-qol-ringsize";
     private const string IdRingThickness = "##wisp-qol-ringline";
     private const string IdRingColour = "##wisp-qol-ringcolour";
+    private const string IdStatsGroup = "##wisp-qol-stats";
+    private const string IdStatsFps = "##wisp-qol-statsfps";
+    private const string IdStatsPing = "##wisp-qol-statsping";
 
     private const float PixelStep = 1f;
     private const float PixelEditScale = 1f;
@@ -53,6 +56,10 @@ internal sealed class QualityOfLifeScreen
         Chrome.GroupScope slidecast = this.DrawSlidecast(Chrome.ColumnX(origin.X, width, 0), origin.Y, column, out float slidecastHeight);
         Chrome.GroupScope ring = this.DrawCursorRing(Chrome.ColumnX(origin.X, width, 1), origin.Y, column, out float ringHeight);
         float y = origin.Y + Chrome.GroupFrameRow(slidecast, slidecastHeight, ring, ringHeight) + Tokens.Metric.ColumnGutter;
+
+        Chrome.BeginGroupRow();
+        Chrome.GroupScope stats = this.DrawStats(Chrome.ColumnX(origin.X, width, 0), y, column, out float statsHeight);
+        y += Chrome.GroupFrame(stats, statsHeight) + Tokens.Metric.ColumnGutter;
 
         ImGui.SetCursorScreenPos(origin);
         ImGui.Dummy(new Vector2(width, y - origin.Y + Tokens.Metric.ContentPaddingBottom));
@@ -221,6 +228,66 @@ internal sealed class QualityOfLifeScreen
                 Tokens.Col.CursorRing))
         {
             cfg.CursorRingColour = colour;
+            m_config.MarkDirty();
+        }
+
+        contentHeight = rowY - group.ContentY + Chrome.RowHeight();
+        Chrome.EndGroupContent(group, contentHeight);
+        return group;
+    }
+
+    private Chrome.GroupScope DrawStats(float x, float y, float width, out float contentHeight)
+    {
+        Configuration.QualityOfLifeConfig cfg = m_config.QualityOfLife;
+        Chrome.GroupScope group = Chrome.BeginGroup(
+            IdStatsGroup,
+            new Chrome.GroupHead
+            {
+                Title = Strings.GroupStats,
+                Description = Strings.GroupStatsHint,
+                Toggle = cfg.StatsEnabled,
+            },
+            x,
+            y,
+            width);
+
+        if (group.ToggleClicked)
+        {
+            cfg.StatsEnabled = !cfg.StatsEnabled;
+            m_config.MarkDirty();
+        }
+
+        float rowY = group.ContentY;
+        if (Chrome.OptionRow(
+                IdStatsFps,
+                Strings.StatsFps,
+                group.ContentX,
+                rowY,
+                group.ContentWidth,
+                cfg.StatsFps,
+                Chrome.OptionControl.Tick,
+                null,
+                true,
+                false))
+        {
+            cfg.StatsFps = !cfg.StatsFps;
+            m_config.MarkDirty();
+        }
+
+        rowY += Chrome.RowPitch();
+        if (Chrome.OptionRow(
+                IdStatsPing,
+                Strings.StatsPing,
+                group.ContentX,
+                rowY,
+                group.ContentWidth,
+                cfg.StatsPing,
+                Chrome.OptionControl.Tick,
+                Strings.StatsPingTooltip,
+                true,
+                true))
+        {
+            cfg.StatsPing = !cfg.StatsPing;
             m_config.MarkDirty();
         }
 

@@ -31,6 +31,9 @@ public sealed class Plugin : IDalamudPlugin
 
     /// <summary>The slide window. Owned here because it puts a node into the game's cast bar, which must come out on the way.</summary>
     private readonly Hud.QualityOfLife.SlidecastElement m_slidecast;
+    private readonly Hud.QualityOfLife.InfoBarStats m_stats;
+    private readonly PointerRing m_pointerRing = new();
+    private readonly Hud.QualityOfLife.CursorRingElement m_ring;
 
     /// <summary>The party frames. Owned here because in Legacy they lay marks into the game's party list, which must come out on the way.</summary>
     private readonly PartyFramesElement m_frames;
@@ -79,7 +82,8 @@ public sealed class Plugin : IDalamudPlugin
 
         // The ring round the mouse draws into the foreground list on its own, so its place in
         // this order does not matter; it is added last because it is the newest.
-        m_hud.Add(new Hud.QualityOfLife.CursorRingElement(m_config));
+        m_ring = new Hud.QualityOfLife.CursorRingElement(m_config, m_pointerRing);
+        m_hud.Add(m_ring);
 
         m_configWindow = new ConfigWindow(m_config, m_frames, dispel, m_meter);
         m_meter.SettingsRequested += this.OnMeterSettings;
@@ -89,6 +93,7 @@ public sealed class Plugin : IDalamudPlugin
 
         m_infoBar = new InfoBarEntry(m_configWindow);
         m_infoBar.Apply(m_config.ShowInfoBarEntry);
+        m_stats = new Hud.QualityOfLife.InfoBarStats(m_config, () => m_configWindow.OpenAt(Screen.QualityOfLife));
         m_configWindow.InfoBarPreferenceChanged += this.OnInfoBarPreferenceChanged;
 
         // Coming out of edit mode puts the settings window back. Going in closed it, and
@@ -141,11 +146,9 @@ public sealed class Plugin : IDalamudPlugin
         m_slidecast.Dispose();
         m_frames.Dispose();
 
-        // A piece of the player's interface must never stay hidden by something that has
-        // stopped running. Nothing happens here if we never hid it.
-        NativeUi.RestoreNativePartyList();
-
         m_configWindow.ReleaseCursor();
+        m_stats.Dispose();
+        m_pointerRing.Dispose();
         m_infoBar.Dispose();
         m_commands.Dispose();
         m_windows.RemoveAllWindows();
@@ -157,6 +160,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // After the draw callback is gone, so nothing can be drawing with a texture being let go.
         Data.Icons.Release();
+        WindowArt.Release();
     }
 
     /// <summary>
@@ -204,16 +208,6 @@ public sealed class Plugin : IDalamudPlugin
         // inert, so a player who has never named a spell never carries it.
         this.SyncMouseover();
 
-        // On the tick rather than in the draw, because the game puts its own list back up on
-        // its own — a zone change, a duty, any rebuild of the interface — and the tick runs
-        // through all of that while drawing does not. Only a difference is ever written.
-        //
-        // The list goes only while there is something of ours in its place: switching the
-        // module off gives it back without the player having to remember a second tick.
-        // Never in Legacy: there the game's list IS the frames.
-        NativeUi.SettleNativePartyList(
-            m_config.PartyFramesEnabled && !m_config.PartyFrames.Legacy && m_config.PartyFrames.HideNativePartyList);
-
         this.SyncHudFonts();
 
         // Raises in flight and who is in range. Only while something reads the party: the
@@ -222,6 +216,13 @@ public sealed class Plugin : IDalamudPlugin
         {
             m_party.Tick(Environment.TickCount64 / 1000d);
         }
+
+        // Switching the tracker off has to end what it listens to, not only what it shows.
+        m_meter.SettleLine();
+
+        // Frame rate and ping beside the clock: looks once a second, or not at all when off.
+        m_stats.Tick();
+        m_ring.SettlePointer();
 
         // Work that has to keep running while nothing is drawn, or that costs too much to do
         // per frame. Each element throttles its own.
@@ -266,21 +267,15 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void SyncHudFonts()
     {
-        Configuration.PartyFramesConfig cfg = m_config.PartyFrames;
-
-        // 🔴 WorldPx, matching what the draw path asks for. These two have to agree: the
-        // handles are built for exactly the sizes in use, and a size built at one scale and
-        // asked for at another falls back to a stretched glyph nobody chose.
-        // On the stack, so the tick allocates nothing. These are the three texts a frame can
-        // carry; two of them are usually the same size, and SyncHud drops the duplicate.
-        Span<float> sizes = stackalloc float[4];
-        sizes[0] = Tokens.WorldPx(cfg.NameSize);
-        sizes[1] = Tokens.WorldPx(cfg.HpTextSize);
-        sizes[2] = Tokens.WorldPx(cfg.PartyNumberSize);
-
-        // The meter writes one size on every bar. Left out while it is off, so it never costs
-        // a handle nobody draws with.
-        sizes[3] = m_config.CombatTrackerEnabled ? Tokens.WorldPx(m_config.CombatTracker.TextSize) : 0f;
+        // 🔴 WorldPx, matching what the draw path asks for. These have to agree: the handles are
+        // built for exactly the sizes in use, and a size built at one scale and asked for at
+        // another falls back to a stretched glyph nobody chose. On the stack, so the tick
+        // allocates nothing. Since the party frames went (2026-10-29) the HUD face writes two
+        // things: the meter's bars and the time left on a Quick Dispel square. Each is left out
+        // while its module is off, so it never costs a handle nobody draws with.
+        Span<float> sizes = stackalloc float[2];
+        sizes[0] = m_config.CombatTrackerEnabled ? Tokens.WorldPx(m_config.CombatTracker.TextSize) : 0f;
+        sizes[1] = m_config.QuickDispelEnabled ? Hud.QuickDispel.QuickDispelElement.NumberSize(m_config) : 0f;
 
         Fonts.SyncHud(!m_config.HasPendingChanges, m_config.FontName, HudText.WeightAt(m_config.TextWeight), sizes);
     }

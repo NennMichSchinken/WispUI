@@ -43,6 +43,16 @@ internal sealed class IinactClient : IDisposable
     private readonly ICallGateProvider<JObject, bool> m_receiver;
 
     private CombatEvent? m_lastCommitted;
+
+    // Whether IINACT has reported a running fight since the last one was filed. A finished
+    // fight is repeated every second, and this is what tells the repeat from another fight
+    // with the same enemy and the same length, which used to be dropped as one (2026-12-28).
+    private bool m_sawActive;
+
+    // When the last push came in, and how long the running fight was then.
+    private long m_lastPushMs;
+    private double m_activeSeconds = -1d;
+    private float m_activeDamage;
     private bool m_suppressing;
     private float m_suppressRefDamage;
     private CombatEvent? m_combined;
@@ -78,6 +88,15 @@ internal sealed class IinactClient : IDisposable
             {
                 return m_past.Count;
             }
+        }
+    }
+
+    /// <summary>Where a finished fight stands in the history now, or -1 once it has dropped out.</summary>
+    public int IndexOfPast(CombatEvent fight)
+    {
+        lock (m_sync)
+        {
+            return m_past.IndexOf(fight);
         }
     }
 
@@ -128,8 +147,62 @@ internal sealed class IinactClient : IDisposable
         }
         catch (Exception)
         {
+            // Half a subscription is taken back: the first call can work and the second fail,
+            // and nothing later would, since Disconnect only ends a line that stands.
             this.Connected = false;
+            Unsubscribe();
         }
+    }
+
+    private static void Unsubscribe()
+    {
+        try
+        {
+            Services.PluginInterface.GetIpcSubscriber<string, bool>(UnsubscribeEndpoint).InvokeFunc(SubscriptionEndpoint);
+        }
+        catch (Exception)
+        {
+            // IINACT is gone already, and the subscription with it.
+        }
+    }
+
+    /// <summary>Whether IINACT answers at all, without subscribing to anything.</summary>
+    public static bool Answers()
+    {
+        try
+        {
+            return Services.PluginInterface.GetIpcSubscriber<bool>(ListeningEndpoint).InvokeFunc();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ends the subscription, so nothing of a fight is read any more. Asked every tick while
+    /// the tracker is off; without a line it does nothing.
+    /// </summary>
+    public void Disconnect()
+    {
+        if (!this.Connected)
+        {
+            return;
+        }
+
+        this.Connected = false;
+        Unsubscribe();
+
+        // A fight cut off half way would stand there as still running for good.
+        lock (m_sync)
+        {
+            if (m_current is { Active: true })
+            {
+                m_current = null;
+            }
+        }
+
+        this.Log.Close();
     }
 
     private bool ReceiveMessage(JObject data)
@@ -190,33 +263,40 @@ internal sealed class IinactClient : IDisposable
                 // The log lines of the same fight ride along: the open log while IINACT says the
                 // fight runs, closed with it when IINACT closes it. A finished fight IINACT
                 // repeats is the same one, and keeps the log it was closed with.
+                long now = Environment.TickCount64;
+
                 if (ev.Active)
                 {
                     double seconds = Num.Parse(ev.Encounter.DurationSecondsRaw);
-                    ev.Log = this.Log.ForActive(seconds > 0 ? seconds : CombatEvent.ParseDuration(ev.Encounter.Duration));
+                    seconds = seconds > 0 ? seconds : CombatEvent.ParseDuration(ev.Encounter.Duration);
+                    float damage = Num.Parse(ev.Encounter.DamageRaw);
+                    bool fresh = StartedSince(seconds, m_activeSeconds, now - m_lastPushMs, damage + 1f < m_activeDamage);
+
+                    // The last fight ended and this one began between two pushes, so IINACT
+                    // never said "over". What it said last is filed as the finished fight.
+                    if (fresh && m_current is { Active: true })
+                    {
+                        this.File(Finished(m_current));
+                    }
+
+                    ev.Log = this.Log.ForActive(seconds, fresh);
+                    m_sawActive = true;
+                    m_activeSeconds = seconds;
+                    m_activeDamage = damage;
                 }
-                else if (ev.SameAs(m_lastCommitted))
+                else if (!m_sawActive && ev.SameAs(m_lastCommitted))
                 {
                     ev.Log = m_lastCommitted!.Log;
                 }
                 else
                 {
                     ev.Log = this.Log.Close();
+                    this.File(ev);
+                    m_sawActive = false;
+                    m_activeSeconds = -1d;
                 }
 
-                // Commit a finished encounter to history once (de-duped against the last one).
-                if (!ev.Active && !ev.SameAs(m_lastCommitted))
-                {
-                    m_past.Add(ev);
-                    m_lastCommitted = ev;
-                    m_combined = null;
-
-                    while (m_past.Count > MaxHistory)
-                    {
-                        m_past.RemoveAt(0);
-                    }
-                }
-
+                m_lastPushMs = now;
                 m_current = ev;
             }
 
@@ -227,6 +307,46 @@ internal sealed class IinactClient : IDisposable
             Services.Log.Error(ex, "Combat tracker: could not read a combat push.");
             return false;
         }
+    }
+
+    /// <summary>Puts a finished fight into the history. Under the lock.</summary>
+    private void File(CombatEvent fight)
+    {
+        m_past.Add(fight);
+        m_lastCommitted = fight;
+        m_combined = null;
+
+        while (m_past.Count > MaxHistory)
+        {
+            m_past.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// Whether a running fight is another one than the push before showed: shorter than that,
+    /// and young enough to have started since. Shorter alone is not enough — IINACT shortens a
+    /// fight that goes on when it takes somebody out of it again. After a long silence the new
+    /// one can already be as long as the old one was; then less damage gives it away.
+    /// </summary>
+    internal static bool StartedSince(double seconds, double before, long sincePushMs, bool lessDamage) =>
+        seconds <= (sincePushMs / 1000d) + 1d
+        && (seconds + 1d < before || (lessDamage && before >= 0d && sincePushMs >= LongSilenceMs));
+
+    /// <summary>IINACT reports every second; this much without a word is a gap a fight can hide in.</summary>
+    private const long LongSilenceMs = 5_000;
+
+    /// <summary>The last push of a fight, closed. IINACT names a fight only when it ends it, so the name comes from the log.</summary>
+    private static CombatEvent Finished(CombatEvent last)
+    {
+        string name = last.Log?.BossName ?? string.Empty;
+
+        if (name.Length > 0 && last.Encounter is not null)
+        {
+            last.Encounter.Title = name;
+        }
+
+        last.IsActive = "false";
+        return last;
     }
 
     public CombatEvent? GetOverall()
@@ -275,6 +395,8 @@ internal sealed class IinactClient : IDisposable
             m_past.Clear();
             this.Log.Clear();
             m_lastCommitted = null;
+            m_sawActive = false;
+            m_activeSeconds = -1d;
             m_combined = null;
             m_combinedCount = -1;
         }
@@ -396,13 +518,9 @@ internal sealed class IinactClient : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            Services.PluginInterface.GetIpcSubscriber<string, bool>(UnsubscribeEndpoint).InvokeFunc(SubscriptionEndpoint);
-        }
-        catch (Exception)
-        {
-            // ignore on shutdown
-        }
+        this.Disconnect();
+
+        // Ours to take back: left registered, it keeps the unloaded plugin in memory.
+        m_receiver.UnregisterFunc();
     }
 }

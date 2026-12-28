@@ -12,7 +12,7 @@ namespace WispUI.Core;
 public sealed class Configuration : IPluginConfiguration
 {
     /// <summary>Bump this whenever the stored shape changes, and add a step to <see cref="Migrate"/>.</summary>
-    public const int CurrentVersion = 22;
+    public const int CurrentVersion = 25;
 
     /// <summary>How long the configuration may sit unsaved before it is written to disk.</summary>
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
@@ -33,8 +33,8 @@ public sealed class Configuration : IPluginConfiguration
     public bool ShowInfoBarEntry { get; set; } = true;
 
     /// <summary>
-    /// How the windows look: follow the game's colour theme, or always grey, or always
-    /// Clear Blue. Stored as a number like the other choices; see <see cref="Style.WindowStyle"/>.
+    /// How the windows look: follow the game's colour theme, whichever of the eight it is, or
+    /// always grey, or always Clear Blue. Stored as a number like the other choices; see <see cref="Style.WindowStyle"/>.
     /// <para>
     /// Following the game is the default (Florian, 2026-10-27): someone who set Clear Blue in
     /// the game expects the suite to match without looking for a switch. A new field with its
@@ -42,6 +42,12 @@ public sealed class Configuration : IPluginConfiguration
     /// </para>
     /// </summary>
     public int WindowStyle { get; set; } = (int)Style.WindowStyle.Game;
+
+    /// <summary>
+    /// How strong a mark on the party list is out of the box: enough to be seen at once, and
+    /// the edge still stands out from it (Florian, 2026-12-28, from three drawn side by side).
+    /// </summary>
+    private const float DefaultMarkOpacity = 0.5f;
 
     /// <summary>
     /// Whether the preview band under the module header is open.
@@ -184,28 +190,27 @@ public sealed class Configuration : IPluginConfiguration
     // frame (§7). One face for the HUD is a performance decision as much as a design one.
 
     /// <summary>
-    /// Which face the HUD is lettered in. Axis is the game's interface face and the suite's
-    /// own; it is also light, which is what prompted the choice (Florian, 2026-09-12).
+    /// Which face the HUD is lettered in. Axis, the game's interface face and the suite's own,
+    /// since the windows wear the game's art (Florian, 2026-12-28). DM Sans before that.
     /// </summary>
-    public string FontName { get; set; } = "DM Sans";
+    public string FontName { get; set; } = Style.FontLibrary.DefaultName;
 
     /// <summary>
-    /// How heavily the face is laid down. Medium by default, not Normal: against a black
-    /// edge every face reads thinner than it is, and the first build shipped at Normal was
-    /// called thin for every face including the one brought in to compare against
-    /// (Florian, 2026-09-12).
+    /// How heavily the face is laid down. Normal by default: a heavier step smears the game's
+    /// bitmap letters sideways. It was Medium while a black outline was the default, against
+    /// which every face reads thinner than it is.
     /// </summary>
-    public int TextWeight { get; set; } = 1;
+    public int TextWeight { get; set; }
 
     /// <summary>
     /// What is drawn behind HUD text so it reads over the world.
     /// <para>
-    /// Shadow by default, which is what the frames shipped with. Outline is the game's own
+    /// Shadow by default (Florian, 2026-12-28, sample C). Outline is the game's own
     /// floating-text look, and what a bright background needs; None is for anyone who finds
     /// both noisy (Florian, 2026-09-12).
     /// </para>
     /// </summary>
-    public int TextEdge { get; set; } = 2;
+    public int TextEdge { get; set; } = 1;
 
     /// <summary>
     /// The chosen edge, as the value the drawing code wants. Internal, which is also what
@@ -916,7 +921,7 @@ public sealed class Configuration : IPluginConfiguration
         /// strong where it starts, and a wash over the whole frame cannot, so the number had
         /// to stop being one number for everybody (Florian, 2026-09-18).
         /// </summary>
-        public float CleanseOpacity { get; set; } = 1f;
+        public float CleanseOpacity { get; set; } = DefaultMarkOpacity;
 
         // --- the raise mark: the same marking, saying the opposite thing -------------------
         // Cleanse says "you have to do something". This says "somebody already is" — which is
@@ -940,7 +945,7 @@ public sealed class Configuration : IPluginConfiguration
 
         public float RaiseThickness { get; set; } = 3f;
 
-        public float RaiseOpacity { get; set; } = 1f;
+        public float RaiseOpacity { get; set; } = DefaultMarkOpacity;
 
         // --- rescue: a raise on its way, and somebody who cannot be killed -------
         // Their own place on the frame rather than a slot in the icon row, because the row
@@ -1069,8 +1074,8 @@ public sealed class Configuration : IPluginConfiguration
         {
             this.BarOpacity = Bounded(this.BarOpacity, MinBarOpacity, 1f, 1f);
             this.ShieldOpacity = Bounded(this.ShieldOpacity, 0f, 1f, 0.8f);
-            this.CleanseOpacity = Bounded(this.CleanseOpacity, 0f, 1f, 0.55f);
-            this.RaiseOpacity = Bounded(this.RaiseOpacity, 0f, 1f, 0.55f);
+            this.CleanseOpacity = Bounded(this.CleanseOpacity, 0f, 1f, DefaultMarkOpacity);
+            this.RaiseOpacity = Bounded(this.RaiseOpacity, 0f, 1f, DefaultMarkOpacity);
 
             this.FrameWidth = Bounded(this.FrameWidth, MinFrameWidth, MaxFrameWidth, 170f);
             this.FrameHeight = Bounded(this.FrameHeight, MinFrameHeight, MaxFrameHeight, 38f);
@@ -1158,6 +1163,7 @@ public sealed class Configuration : IPluginConfiguration
             this.BarStyleName ??= Data.BarStyles.DefaultName;
             this.ShieldStyleName ??= Data.BarStyles.ShieldDefaultName;
             this.Mouseover ??= new MouseoverSet();
+            this.Mouseover.Sanitise();
         }
 
         /// <summary>
@@ -1222,8 +1228,11 @@ public sealed class Configuration : IPluginConfiguration
 
         public float BarSpacing { get; set; } = 3f;
 
-        /// <summary>One size for everything written on a bar — one font handle, not three.</summary>
-        public float TextSize { get; set; } = 14f;
+        /// <summary>
+        /// One size for everything written on a bar — one font handle, not three. 16 is
+        /// Axis's own, so it is sharp there; 14 was a shrunk 16.
+        /// </summary>
+        public float TextSize { get; set; } = 16f;
 
         /// <summary>0 = job icon, 1 = the job's three letters, 2 = nothing.</summary>
         public int JobMark { get; set; }
@@ -1240,6 +1249,12 @@ public sealed class Configuration : IPluginConfiguration
         public int Metric { get; set; }
 
         public bool OnlyInCombat { get; set; }
+
+        /// <summary>
+        /// Darkens the meter out of combat and lets it wander by a pixel a minute, against
+        /// burn-in. One switch with fixed values, off as shipped: only an OLED screen needs it.
+        /// </summary>
+        public bool OledCare { get; set; }
 
         public bool AutoResetInDuty { get; set; } = true;
 
@@ -1275,7 +1290,7 @@ public sealed class Configuration : IPluginConfiguration
             this.BarOpacity = Bounded(this.BarOpacity, MinBarOpacity, 1f, 1f);
             this.BarHeight = Bounded(this.BarHeight, MinMeterBarHeight, MaxMeterBarHeight, 26f);
             this.BarSpacing = Bounded(this.BarSpacing, 0f, MaxFrameSpacing, 3f);
-            this.TextSize = Bounded(this.TextSize, MinTextSize, MaxTextSize, 14f);
+            this.TextSize = Bounded(this.TextSize, MinTextSize, MaxTextSize, 16f);
             this.BarStyleName ??= Data.BarStyles.DefaultName;
             this.ColourMode = Math.Clamp(this.ColourMode, 0, 1);
             this.JobMark = Math.Clamp(this.JobMark, 0, 2);
@@ -1383,6 +1398,16 @@ public sealed class Configuration : IPluginConfiguration
         /// </summary>
         public uint CursorRingColour { get; set; } = Style.Tokens.Col.CursorRing;
 
+        /// <summary>
+        /// Frame rate and ping in the server info bar (Florian, 2026-12-28, in place of two
+        /// plugins of their own). Off by default, like every helper on this page.
+        /// </summary>
+        public bool StatsEnabled { get; set; }
+
+        public bool StatsFps { get; set; } = true;
+
+        public bool StatsPing { get; set; } = true;
+
         internal void Sanitise()
         {
             // A see-through outline would be one nobody can find; every swatch in the suite
@@ -1440,6 +1465,106 @@ public sealed class Configuration : IPluginConfiguration
         }
 
         return clean;
+    }
+
+    // --- back to how it ships -------------------------------------------------
+    // One method per settings tab, for the Defaults button in its header. Two things are
+    // never touched, because neither is a matter of taste: whether something is switched on,
+    // and where the player put it on the screen.
+
+    /// <summary>Global, Base: size, window look, info bar entry and lettering.</summary>
+    internal void ResetGlobal()
+    {
+        var shipped = new Configuration();
+        this.Scale = shipped.Scale;
+        this.WindowStyle = shipped.WindowStyle;
+        this.ShowInfoBarEntry = shipped.ShowInfoBarEntry;
+        this.FontName = shipped.FontName;
+        this.TextWeight = shipped.TextWeight;
+        this.TextEdge = shipped.TextEdge;
+        this.MarkDirty();
+    }
+
+    /// <summary>Global, Colours: every job and role back on the shipped palette.</summary>
+    internal void ResetColours()
+    {
+        this.JobColours.Clear();
+        this.RoleColours.Clear();
+        this.ApplyPalette();
+        this.MarkDirty();
+    }
+
+    /// <summary>Party list, Base: both marks.</summary>
+    internal void ResetMarks()
+    {
+        var shipped = new PartyFramesConfig();
+        this.PartyFrames.CleanseColour = shipped.CleanseColour;
+        this.PartyFrames.CleanseOpacity = shipped.CleanseOpacity;
+        this.PartyFrames.CleanseOnlyWhenAble = shipped.CleanseOnlyWhenAble;
+        this.PartyFrames.RaiseColour = shipped.RaiseColour;
+        this.PartyFrames.RaiseOpacity = shipped.RaiseOpacity;
+        this.MarkDirty();
+    }
+
+    internal void ResetQuickDispel()
+    {
+        this.QuickDispel = new QuickDispelConfig
+        {
+            PositionX = this.QuickDispel.PositionX,
+            PositionY = this.QuickDispel.PositionY,
+        };
+        this.MarkDirty();
+    }
+
+    internal void ResetQualityOfLife()
+    {
+        this.QualityOfLife = new QualityOfLifeConfig
+        {
+            SlidecastEnabled = this.QualityOfLife.SlidecastEnabled,
+            CursorRingEnabled = this.QualityOfLife.CursorRingEnabled,
+            StatsEnabled = this.QualityOfLife.StatsEnabled,
+        };
+        this.MarkDirty();
+    }
+
+    /// <summary>Combat tracker, Base: the bars, what they say, and when a fight starts over.</summary>
+    internal void ResetMeterBase()
+    {
+        var shipped = new CombatTrackerConfig();
+        CombatTrackerConfig cfg = this.CombatTracker;
+        cfg.BarStyleName = shipped.BarStyleName;
+        cfg.ColourMode = shipped.ColourMode;
+        cfg.BarOpacity = shipped.BarOpacity;
+        cfg.SmoothBars = shipped.SmoothBars;
+        cfg.JobMark = shipped.JobMark;
+        cfg.JobIconStyle = shipped.JobIconStyle;
+        cfg.ShowRanks = shipped.ShowRanks;
+        cfg.ShortNumbers = shipped.ShortNumbers;
+        cfg.TextSize = shipped.TextSize;
+        cfg.OnlyInCombat = shipped.OnlyInCombat;
+        cfg.AutoResetInDuty = shipped.AutoResetInDuty;
+        cfg.ConfirmReset = shipped.ConfirmReset;
+        cfg.EndEncounterOnReset = shipped.EndEncounterOnReset;
+        cfg.AutoEndCombat = shipped.AutoEndCombat;
+        this.MarkDirty();
+    }
+
+    /// <summary>Combat tracker, Layout: its size and how it sits on the screen, not where.</summary>
+    internal void ResetMeterLayout()
+    {
+        var shipped = new CombatTrackerConfig();
+        CombatTrackerConfig cfg = this.CombatTracker;
+        cfg.Width = shipped.Width;
+        cfg.Height = shipped.Height;
+        cfg.BarHeight = shipped.BarHeight;
+        cfg.BarSpacing = shipped.BarSpacing;
+        cfg.TitleHeight = shipped.TitleHeight;
+        cfg.TitleTextSize = shipped.TitleTextSize;
+        cfg.ShowRim = shipped.ShowRim;
+        cfg.BackgroundOpacity = shipped.BackgroundOpacity;
+        cfg.OledCare = shipped.OledCare;
+        cfg.Locked = shipped.Locked;
+        this.MarkDirty();
     }
 
     /// <summary>Hands the stored palette to the lookup every bar reads its colour from.</summary>
@@ -1953,6 +2078,62 @@ public sealed class Configuration : IPluginConfiguration
                 config.Profiles.Items[i].PartyFrames.Legacy = false;
             }
         }
+
+        // Version 23: WispUI's own frames are gone (Florian, 2026-10-29), and the game's list
+        // is all there is. Legacy is written in everywhere, so nothing that still reads the
+        // flag can disagree. Whoever had Custom keeps their switch, their marks' colours and
+        // their mouseover spells; the game's list they had hidden comes back by itself, since
+        // nothing hides it any more.
+        if (config.Version < 23)
+        {
+            config.PartyFrames.Legacy = true;
+
+            for (int i = 0; i < config.Profiles.Items.Count; i++)
+            {
+                config.Profiles.Items[i].PartyFrames.Legacy = true;
+            }
+        }
+
+        // Version 24: the lettering the plugin ships with changed from DM Sans, Medium, in a
+        // black outline to the game's own face, Normal, with a soft shadow. Weight and edge
+        // still exactly as shipped were nobody's choice, so they move whatever the face is —
+        // Medium is what blurred the game's faces. The face itself moves only from the old
+        // default, and the meter's text from 14 to 16, where the new one is sharp.
+        if (config.Version < 24 && config.TextWeight == 1 && config.TextEdge == 2)
+        {
+            config.TextWeight = 0;
+            config.TextEdge = 1;
+
+            if (config.FontName == "DM Sans")
+            {
+                config.FontName = Style.FontLibrary.DefaultName;
+            }
+
+            if (config.FontName == Style.FontLibrary.DefaultName && config.CombatTracker.TextSize == 14f)
+            {
+                config.CombatTracker.TextSize = 16f;
+            }
+        }
+
+        // Version 25: a mark on the party list wears a frame and its fill became much stronger
+        // for the same number. Full strength was what it shipped with, so whoever still has
+        // that gets the new default; a number somebody chose stays.
+        if (config.Version < 25)
+        {
+            SoftenMarks(config.PartyFrames);
+
+            for (int i = 0; i < config.Profiles.Items.Count; i++)
+            {
+                SoftenMarks(config.Profiles.Items[i].PartyFrames);
+            }
+        }
+    }
+
+    /// <summary>The step to version 25, for the settings, every profile and a pasted code alike.</summary>
+    internal static void SoftenMarks(PartyFramesConfig cfg)
+    {
+        cfg.CleanseOpacity = cfg.CleanseOpacity == 1f ? DefaultMarkOpacity : cfg.CleanseOpacity;
+        cfg.RaiseOpacity = cfg.RaiseOpacity == 1f ? DefaultMarkOpacity : cfg.RaiseOpacity;
     }
 
     /// <inheritdoc cref="PartyFramesConfig.SpacingX"/>

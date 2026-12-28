@@ -90,7 +90,7 @@ internal sealed class GlobalScreen
         Chrome.GroupScope left = this.DrawInterface(Chrome.ColumnX(x, width, 0), rowTop, column, out float leftHeight);
         Chrome.GroupScope right = this.DrawAccess(Chrome.ColumnX(x, width, 1), rowTop, column, out float rightHeight);
 
-        y = rowTop + Chrome.GroupFrameRow(left, leftHeight, right, rightHeight);
+        y = rowTop + Chrome.GroupFrameRow(left, leftHeight, right, rightHeight) + Tokens.Metric.ColumnGutter;
 
         // The lettering came up from the party frames at version 16. It belongs to the suite
         // for the same reason the scale above it does — and for a hard one as well: one face
@@ -301,7 +301,7 @@ internal sealed class GlobalScreen
                 ImGui.GetWindowDrawList(),
                 Ink.Role.Small,
                 new Vector2(group.ContentX, noteY),
-                Tokens.Col.Gold,
+                Tokens.Col.Accent,
                 problem);
 
             used += Tokens.Space.Sm + Ink.LineHeight(Ink.Role.Small);

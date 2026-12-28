@@ -109,20 +109,97 @@ internal static class News
     private const int GlobalColours = 1;
 
     private const int TrackerBase = 0;
+    private const int TrackerLayout = 1;
 
     private const int PartyBase = 0;
-    private const int PartyText = 1; // No note leads here yet; the tab numbers are kept whole so one can.
-    private const int PartyIcons = 2;
-    private const int PartyLayout = 3;
-    private const int PartyAuras = 4;
-    private const int PartyMarks = 5;
-    private const int PartyBindings = 6;
+    // Base and Bindings only since the party frames went (2026-10-29). Lines from before that
+    // which led to a frame setting lead nowhere now: the setting is gone, the line stays as
+    // what that release brought.
+    private const int PartyBindings = 1;
 
     private const int QuickDispelBase = 0;
     private const int QualityOfLifeBase = 0;
 
     public static readonly NewsRelease[] Releases =
     {
+        new(
+            "0.3.0",
+            "2026-12-28",
+            "The game's own look, and a meter that counts it all.",
+            new NewsEntry[]
+            {
+                new(
+                    NewsKind.New,
+                    "The settings window and the meter look like the game's own, in all eight colour themes.",
+                    Screen.Global,
+                    GlobalBase,
+                    "##wisp-global-interface"),
+                new(
+                    NewsKind.New,
+                    "Click a bar in the meter for that player's top skills, or open Details for every skill and a chart of the fight.",
+                    Screen.CombatTracker,
+                    TrackerBase,
+                    "##wisp-ct-bars"),
+                new(
+                    NewsKind.New,
+                    "OLED care: the meter darkens when nothing happens and moves by a pixel a minute against burn-in.",
+                    Screen.CombatTracker,
+                    TrackerLayout,
+                    "##wisp-ct-look"),
+                new(
+                    NewsKind.New,
+                    "FPS and ping next to the clock.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-stats"),
+                new(
+                    NewsKind.Changed,
+                    "WispUI's own party frames are gone, and the marks now live on the game's party list only.",
+                    Screen.PartyFrames,
+                    PartyBase),
+                new(
+                    NewsKind.Changed,
+                    "The cleanse and raise marks frame the whole row and fade to the right like the list itself.",
+                    Screen.PartyFrames,
+                    PartyBase,
+                    "##wisp-pf-cleansegroup"),
+                new(
+                    NewsKind.Changed,
+                    "The mouse ring no longer lags behind the pointer.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-ring"),
+                new(
+                    NewsKind.Changed,
+                    "The cast bar shows no mark on casts you can walk through, on mounts and on items.",
+                    Screen.QualityOfLife,
+                    QualityOfLifeBase,
+                    "##wisp-qol-slidecast"),
+                new(
+                    NewsKind.Changed,
+                    "Text is sharp in the game's own font, which is the new default.",
+                    Screen.Global,
+                    GlobalBase,
+                    "##wisp-global-lettering"),
+                new(
+                    NewsKind.Changed,
+                    "The nine bar styles are redrawn, so you can tell them apart.",
+                    Screen.CombatTracker,
+                    TrackerBase,
+                    "##wisp-ct-bars"),
+                new(
+                    NewsKind.Fixed,
+                    "The meter missed second hits, heals from attacks and most PvP skills."),
+                new(
+                    NewsKind.Fixed,
+                    "A fight could go missing when the next one started right after it."),
+                new(
+                    NewsKind.Fixed,
+                    "The cleanse and raise marks did not show up on every row."),
+                new(
+                    NewsKind.Fixed,
+                    "The Defaults button did nothing."),
+            }),
         new(
             "0.2.1",
             "2026-10-28",
@@ -148,17 +225,17 @@ internal static class News
             "Quick Dispel, the game's party list, and a slidecast.",
             new NewsEntry[]
             {
-                // The party frames rows land on Base and light nothing up: it is the one tab
-                // both modes share, and the mode strip sits right above it.
                 new(
                     NewsKind.New,
                     "Keep the game's own party list and add the cleanse and raise marks to it.",
                     Screen.PartyFrames,
                     PartyBase),
-                // No jump: the Bindings tab has a different number in each mode.
                 new(
                     NewsKind.New,
-                    "Mouseover casting also works on the game's own party list."),
+                    "Mouseover casting also works on the game's own party list.",
+                    Screen.PartyFrames,
+                    PartyBindings,
+                    "##wisp-pf-mogroup"),
                 new(
                     NewsKind.New,
                     "Quick Dispel: a square per party member that lights up when they need a cleanse.",
@@ -205,10 +282,7 @@ internal static class News
             {
                 new(
                     NewsKind.New,
-                    "Party frames you can size yourself, instead of the game's thin bars.",
-                    Screen.PartyFrames,
-                    PartyLayout,
-                    "##wisp-pf-size"),
+                    "Party frames you can size yourself, instead of the game's thin bars."),
                 new(
                     NewsKind.New,
                     "Different settings for every job, switched over when you change job.",
@@ -223,10 +297,7 @@ internal static class News
                     "##wisp-profile-share"),
                 new(
                     NewsKind.New,
-                    "See your frames while you change them, without needing a party.",
-                    Screen.PartyFrames,
-                    PartyBase,
-                    "##wisp-pf-health"),
+                    "See your frames while you change them, without needing a party."),
                 new(
                     NewsKind.New,
                     "A damage meter in the same look, fed by IINACT.",
@@ -241,10 +312,7 @@ internal static class News
                     "##wisp-global-roles"),
                 new(
                     NewsKind.New,
-                    "Nine looks for the health bar and five for shields.",
-                    Screen.PartyFrames,
-                    PartyBase,
-                    "##wisp-pf-health"),
+                    "Nine looks for the health bar and five for shields."),
                 new(
                     NewsKind.New,
                     "Choose which spells go to whoever you point at, one spell at a time.",
@@ -255,20 +323,14 @@ internal static class News
                     NewsKind.New,
                     "A mark on anyone who needs cleansing, and on anyone being raised.",
                     Screen.PartyFrames,
-                    PartyMarks,
+                    PartyBase,
                     "##wisp-pf-cleansegroup"),
                 new(
                     NewsKind.New,
-                    "Effect icons in three rows: debuffs, yours, and everyone else's.",
-                    Screen.PartyFrames,
-                    PartyAuras,
-                    "##wisp-pf-auras"),
+                    "Effect icons in three rows: debuffs, yours, and everyone else's."),
                 new(
                     NewsKind.New,
-                    "Debuffs keep their place until they run out, and new ones line up behind.",
-                    Screen.PartyFrames,
-                    PartyAuras,
-                    "##wisp-pf-auras"),
+                    "Debuffs keep their place until they run out, and new ones line up behind."),
                 // No setting behind it, so no jump: the ring is always there, like the
                 // game's own party list marks its target.
                 new(
@@ -276,10 +338,7 @@ internal static class News
                     "A thin ring around the frame of whoever you have targeted."),
                 new(
                     NewsKind.New,
-                    "The frames use the party order you already set in the game.",
-                    Screen.PartyFrames,
-                    PartyLayout,
-                    "##wisp-pf-arrange"),
+                    "The frames use the party order you already set in the game."),
                 // 🔴 This line pointed at a group on the party frames until the lettering
                 // moved to Global, and then it pointed at nothing — the jump just did
                 // nothing, silently, because a target that is never drawn is

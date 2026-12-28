@@ -269,6 +269,14 @@ internal sealed class QuickDispelElement : HudElement
     }
 
     /// <summary>
+    /// The size of the figure on a square: its share of the side, at the nearest size the
+    /// chosen face is sharp at. Asked by the draw and by the tick that builds the face, which
+    /// have to agree.
+    /// </summary>
+    internal static float NumberSize(Configuration config) =>
+        Fonts.CrispHudSize(config.FontName, config.QuickDispel.SquareSize * Tokens.Metric.DispelNumberShare);
+
+    /// <summary>
     /// Paints the squares from a snapshot and returns how many went down. The same code for
     /// the world and for the preview — a preview drawn by other code can disagree with the
     /// game exactly when somebody is relying on it.
@@ -288,7 +296,7 @@ internal sealed class QuickDispelElement : HudElement
         float size = Tokens.WorldPx(cfg.SquareSize);
         float gap = Tokens.Metric.DispelGap;
         float edge = Tokens.Metric.DispelEdge;
-        float textSize = Tokens.WorldPx(cfg.SquareSize * Tokens.Metric.DispelNumberShare);
+        float textSize = NumberSize(m_config);
         uint cleanse = m_config.PartyFrames.CleanseColour | 0xFF000000u;
         PartyMemberSnapshot[] members = snapshot.Members;
 

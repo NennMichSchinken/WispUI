@@ -302,35 +302,6 @@ internal static class NativeUi
         return found == 0 ? 0u : ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)found)->OwnerId;
     }
 
-    /// <summary>
-    /// The entity id of whoever is targeted, or zero when nobody is — or when the target is
-    /// something without an entity id of its own (a door, a chest), which carries the
-    /// client's "no object" value and would otherwise match an empty party slot.
-    /// <para>
-    /// Read here rather than through <c>ITargetManager.Target</c>, because that property wraps
-    /// the target in a fresh object on every read, and this is asked once per frame (§7.1).
-    /// The same hard target the property reads: <c>TargetSystem.GetHardTarget</c>.
-    /// </para>
-    /// </summary>
-    public static unsafe uint TargetEntityId()
-    {
-        var system = FFXIVClientStructs.FFXIV.Client.Game.Control.TargetSystem.Instance();
-
-        if (system is null)
-        {
-            return 0;
-        }
-
-        var target = system->GetHardTarget();
-
-        if (target is null || target->EntityId == NoObject)
-        {
-            return 0;
-        }
-
-        return target->EntityId;
-    }
-
     /// <summary>One status effect on somebody, straight out of the game's own array.</summary>
     internal struct StatusEntry
     {
@@ -650,51 +621,6 @@ internal static class NativeUi
         return icon < 62000u ? 0u : icon % 100u;
     }
 
-    /// <summary>Whether the game's party list is hidden because we hid it.</summary>
-    private static bool s_partyListHidden;
-
-    /// <summary>
-    /// Hides or restores the game's own party list, once per frame.
-    /// <para>
-    /// 🔴 Asked every frame rather than on a change of ours, because the game puts its list
-    /// back up by itself — on a zone change, on joining a duty, whenever the interface is
-    /// rebuilt. Only a difference is written, so the common case costs one read.
-    /// </para>
-    /// <para>
-    /// While the player has never asked for this, the list is not touched at all. A plugin
-    /// that sets a piece of the game's interface visible "just to be sure" is a plugin that
-    /// undoes whatever the player did with it somewhere else.
-    /// </para>
-    /// </summary>
-    public static unsafe void SettleNativePartyList(bool hide)
-    {
-        if (!hide && !s_partyListHidden)
-        {
-            return;
-        }
-
-        var addon = (AtkUnitBase*)Services.GameGui.GetAddonByName("_PartyList", 1).Address;
-        if (addon is null)
-        {
-            // Not built yet, or gone with the interface. Nothing to hide and nothing to put
-            // back; the flag stays as it is so the next frame tries again.
-            return;
-        }
-
-        if (addon->IsVisible != !hide)
-        {
-            addon->IsVisible = !hide;
-        }
-
-        s_partyListHidden = hide;
-    }
-
-    /// <summary>
-    /// Puts the game's list back for good. Called when the plugin goes away: a piece of the
-    /// player's interface must never be left hidden by something that is no longer running.
-    /// </summary>
-    public static void RestoreNativePartyList() => SettleNativePartyList(false);
-
     /// <summary>
     /// One of the game's own windows, as it stands on the screen right now.
     /// </summary>
@@ -821,65 +747,6 @@ internal static class NativeUi
     }
 
     /// <summary>
-    /// Opens the game's own right-click menu on a party member — the one with Examine, Trade,
-    /// Send Tell and the rest.
-    /// <para>
-    /// Not a menu of ours that looks like the game's: it is the game's, opened by the same call
-    /// its own party list makes, so it carries exactly the entries that member deserves right
-    /// now and whatever other plugins have added to it. Nothing to keep current.
-    /// </para>
-    /// <para>
-    /// It has to exist because the frames take every mouse button (spec §15), and without this
-    /// the right button over a frame would do nothing at all — while over the game's own party
-    /// list it opens this. The frames are meant to replace that list, so they owe it the menu.
-    /// </para>
-    /// </summary>
-    /// <param name="hudIndex">
-    /// The member's place in the HUD agent's own party array, counting from zero — the
-    /// <see cref="HudPartyMemberInfo.HudIndex"/> carried through the snapshot, not the row the
-    /// member is drawn on and not their place in the party list Dalamud hands us. Those three
-    /// agree only while nothing is sorted, which is exactly the case that hid this apart until
-    /// now.
-    /// </param>
-    public static unsafe void OpenPartyContextMenu(int hudIndex)
-    {
-        if (hudIndex < 0)
-        {
-            return;
-        }
-
-        AgentHUD* hud = AgentHUD.Instance();
-        if (hud is null)
-        {
-            return;
-        }
-
-        // 🔴 Opened in the name of the game's own party list, not from the target.
-        //
-        // Both calls put up the same menu, and the obvious one — from the target — puts it
-        // under the cursor. The cursor is on one of our frames, and ImGui draws after the
-        // entire game interface, so the menu opens underneath the frame it belongs to. That
-        // order cannot be reversed: nothing of ours can go behind a game window.
-        //
-        // It is the party list's menu either way, which is what makes it carry the entries for
-        // a party member rather than for a stranger.
-        //
-        // Where it comes up is not decided here and no longer needs to be. Three attempts went
-        // into moving it somewhere the frames are not — asking for a position (ignored on this
-        // route), placing it beside the block (works, and is not where the pointer is), hiding
-        // the frames (works, and removes what is being read). The frames now leave a hole
-        // where it lands instead, so it can open at the pointer like the game's own does.
-        ushort addonId = Services.GameGui.GetAddonByName("_PartyList", 1).Id;
-
-        if (addonId == 0)
-        {
-            return;
-        }
-
-        hud->OpenContextMenuFromPartyAddon(addonId, hudIndex);
-    }
-
-    /// <summary>
     /// How far inside the menu's own window the hole is cut, per side.
     /// <para>
     /// 🔴 Inside, never flush. A game window is larger than the panel you can see — there is
@@ -894,44 +761,6 @@ internal static class NativeUi
     /// </para>
     /// </summary>
     private const float MenuInset = 6f;
-
-    /// <summary>
-    /// The rectangle the game's own right-click menu actually covers, or false when none is
-    /// open. Used to leave that area unpainted rather than to move anything.
-    /// </summary>
-    public static bool ContextMenuBounds(out Vector2 min, out Vector2 max)
-    {
-        min = default;
-        max = default;
-
-        AtkUnitBasePtr addon = Services.GameGui.GetAddonByName("ContextMenu", 1);
-
-        if (!addon.IsVisible)
-        {
-            return false;
-        }
-
-        Vector2 size = addon.ScaledSize;
-        float inset = Tokens.Px(MenuInset);
-
-        min = addon.Position + new Vector2(inset, inset);
-        max = addon.Position + size - new Vector2(inset, inset);
-
-        // A menu that has been put up but not laid out yet has no size worth cutting around.
-        return max.X > min.X && max.Y > min.Y;
-    }
-
-    /// <summary>
-    /// Whether the game's own right-click menu is on screen.
-    /// <para>
-    /// 🔴 Asked so the frames can let go of the mouse while it is up. The frames hold every
-    /// mouse button over themselves (spec §15), and a menu opened on a frame appears partly
-    /// over that same area — so without this the menu is there and cannot be clicked, and the
-    /// click lands on a frame instead (Florian, 2026-09-12).
-    /// </para>
-    /// </summary>
-    public static bool ContextMenuOpen() =>
-        Services.GameGui.GetAddonByName("ContextMenu", 1).IsVisible;
 
     // Objects in the world still light up behind the window — a postbox under the pointer is
     // highlighted even though the pointer is really on a settings row.
@@ -1011,8 +840,16 @@ internal static class NativeUi
     /// with 0.40 s left — a tenth of a second after the nominal half-second window opened.
     /// </para>
     /// </summary>
-    public static unsafe bool ReadOwnCast(out float elapsed, out float total, out bool taken)
+    public static unsafe bool ReadOwnCast(out float elapsed, out float total, out bool taken) =>
+        ReadOwnCast(out elapsed, out total, out taken, out _, out _);
+
+    /// <summary>The same, with which cast it is.</summary>
+    /// <param name="sequence">The number the game gave this cast, or 0 for one the server never answers.</param>
+    /// <param name="action">The action's id, or 0 for anything else that fills the bar: a mount, an item.</param>
+    public static unsafe bool ReadOwnCast(out float elapsed, out float total, out bool taken, out uint sequence, out uint action)
     {
+        sequence = 0u;
+        action = 0u;
         elapsed = 0f;
         total = 0f;
         taken = false;
@@ -1037,7 +874,30 @@ internal static class NativeUi
         // Zero is what a cast the player did not start carries. Two zeroes agreeing would
         // say "taken" for a cast nobody sent.
         taken = cast->SourceSequence != 0u && cast->ResponseSourceSequence == cast->SourceSequence;
+        sequence = cast->SourceSequence;
+        action = cast->ActionType == (byte)FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action ? cast->ActionId : 0u;
         return true;
+    }
+
+    /// <summary>Whether the player is walking right now, as the game's own map keeps it.</summary>
+    public static unsafe bool PlayerMoving()
+    {
+        var map = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMap.Instance();
+        return map is not null && map->IsPlayerMoving;
+    }
+
+    /// <summary>How big the game's pointer is set to be. Changing it makes the game load new ones.</summary>
+    public static unsafe int PointerSize()
+    {
+        var pointer = FFXIVClientStructs.FFXIV.Client.System.Input.Cursor.Instance();
+        return pointer is null ? 0 : pointer->HardwareCursorSize;
+    }
+
+    /// <summary>How many frames a second the game says it draws.</summary>
+    public static unsafe float FrameRate()
+    {
+        var framework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        return framework is null ? 0f : framework->FrameRate;
     }
 
     /// <summary>The cast bar's gauge: the container the background, the fill and its text hang under.</summary>
@@ -1130,10 +990,12 @@ internal static class NativeUi
             return;
         }
 
-        // The art carries a see-through lead-in on its left, so the nodes start that far
-        // before the slide point and end with the bar.
+        // Placed so the game's fill reaches the frame at the slide point; it ends with the bar.
         float width = gauge->Width;
         float left = MathF.Min((width * start) - Tokens.Metric.SlideArtLeadIn, width - s_slideFrame->LeftOffset - s_slideFrame->RightOffset);
+
+        // Never further left than the bar's own rim, which is the same art starting at zero.
+        left = MathF.Max(0f, left);
         ushort nodeWidth = (ushort)MathF.Max(0f, MathF.Round(width - left));
 
         PlaceSlideNode(s_slideFrame, left, nodeWidth, gauge->Height, frameColour, true);
@@ -1271,6 +1133,22 @@ internal static class NativeUi
         node->NextSiblingNode = last;
     }
 
+    /// <summary>Hangs a node in the same parent as another one, drawn right after it.</summary>
+    private static unsafe void LinkAfter(AtkResNode* earlier, AtkResNode* node)
+    {
+        AtkResNode* later = earlier->PrevSiblingNode;
+
+        node->ParentNode = earlier->ParentNode;
+        node->NextSiblingNode = earlier;
+        node->PrevSiblingNode = later;
+        earlier->PrevSiblingNode = node;
+
+        if (later != null)
+        {
+            later->NextSiblingNode = node;
+        }
+    }
+
     /// <summary>Takes a node out of its parent's child chain. Nothing happens to the node itself.</summary>
     private static unsafe void Unlink(AtkResNode* node)
     {
@@ -1367,16 +1245,145 @@ internal static class NativeUi
     // window is torn down.
     //
     // 🔴 A row of the party list is a COMPONENT with its own node tree. The mark hangs in
-    // that tree, beside the glow, so it is the component's draw list that has to be rebuilt
-    // after linking — not the window's.
+    // that tree, so it is the component's draw list that has to be rebuilt after linking —
+    // not the window's.
+    //
+    // 🔴 Beside the glow's container, never inside it. The container belongs to the game's
+    // own highlight, and a mark inside it is hidden along with it on every row that is
+    // neither targeted nor hovered — which is nearly every row, nearly always.
 
-    /// <summary>The rows a party list can show, and the id our mark on each row wears ("WIS`" + row).</summary>
-    private const int PartyRows = 8;
+    /// <summary>
+    /// The rows a party list can show: eight for players, then seven for the companions of
+    /// Duty Support and Trust. The game keeps the two in separate blocks; here they are one
+    /// run, companions from <see cref="PlayerRows"/> on.
+    /// </summary>
+    public const int PartyRows = PlayerRows + 7;
+
+    /// <summary>How many of <see cref="PartyRows"/> belong to players.</summary>
+    public const int PlayerRows = 8;
+
+    /// <summary>Where a row's entity id and its effects sit in the numbers the list is drawn from.</summary>
+    private const int RowNumberStatusCount = 16;
+    private const int RowNumberDispellable = 27;
+
+    /// <summary>
+    /// Who stands on each row of the game's own party list, by entity id; zero for an empty
+    /// row and for somebody the game has not loaded.
+    /// <para>
+    /// 🔴 Read from the numbers the list itself is drawn from, so a mark cannot land on the
+    /// wrong row: Dalamud's party list is empty with NPC companions and in a cross-world party
+    /// outside a duty, while this one always says what is on the screen.
+    /// </para>
+    /// </summary>
+    /// <returns>False when the game has no party list data, in which case every row is zero.</returns>
+    public static unsafe bool ReadPartyRows(Span<uint> into)
+    {
+        into.Clear();
+
+        if (into.Length < PartyRows || AtkStage.Instance() is null)
+        {
+            return false;
+        }
+
+        var numbers = FFXIVClientStructs.FFXIV.Client.UI.Arrays.PartyListNumberArray.Instance();
+        if (numbers is null)
+        {
+            return false;
+        }
+
+        // At least one: alone, the first row is the player, whatever the count says.
+        int players = Math.Clamp(numbers->PartyListCount, 1, PlayerRows);
+        int companions = Math.Clamp(numbers->TrustCount, 0, PartyRows - PlayerRows);
+
+        for (int row = 0; row < players; row++)
+        {
+            into[row] = RealId(numbers->PartyMembers[row].EntityId);
+        }
+
+        for (int row = 0; row < companions; row++)
+        {
+            into[PlayerRows + row] = RealId(numbers->TrustMembers[row].EntityId);
+        }
+
+        return true;
+    }
+
+    private static uint RealId(uint entityId) => entityId == NoObject ? 0u : entityId;
+
+    /// <summary>
+    /// The numbers of a player or a party companion standing in the world, in the same shape a
+    /// party member's come in. False for anything that is neither: a pet or a chocobo has a row
+    /// in the list too, and nothing here is about them.
+    /// </summary>
+    public static unsafe bool ReadWorldMember(nint address, out MemberFacts facts)
+    {
+        facts = default;
+
+        if (address == 0)
+        {
+            return false;
+        }
+
+        var chara = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)address;
+        var kind = chara->GameObject.ObjectKind;
+        bool companion = kind == FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.BattleNpc
+            && chara->GameObject.SubKind == (byte)FFXIVClientStructs.FFXIV.Client.Game.Object.BattleNpcSubKind.NpcPartyMember;
+
+        if (kind != FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Pc && !companion)
+        {
+            return false;
+        }
+
+        facts.EntityId = chara->GameObject.EntityId;
+        facts.Hp = chara->CharacterData.Health;
+        facts.MaxHp = chara->CharacterData.MaxHealth;
+        facts.Mp = chara->CharacterData.Mana;
+        facts.MaxMp = chara->CharacterData.MaxMana;
+        facts.ClassJob = chara->CharacterData.ClassJob;
+        facts.Shield = chara->CharacterData.ShieldValue;
+
+        return true;
+    }
+
+    /// <summary>The name of somebody in the world. Allocates, so only asked when a slot changes hands.</summary>
+    public static unsafe string WorldName(nint address) =>
+        address == 0 ? string.Empty : ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address)->NameString;
+
+    /// <summary>One row of the list, whichever of the game's two blocks it sits in.</summary>
+    private static unsafe FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList.PartyListMemberStruct* PartyRow(
+        FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList* list,
+        int row)
+    {
+        ref var member = ref row < PlayerRows
+            ? ref list->PartyMembers[row]
+            : ref list->TrustMembers[row - PlayerRows];
+
+        return (FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList.PartyListMemberStruct*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref member);
+    }
 
     private const uint PartyMarkNodeId = 0x57495360u;
 
-    /// <summary>Our mark on each row, and the party list window they were put into.</summary>
+    private const uint PartyEdgeNodeId = PartyMarkNodeId + 0x20u;
+
+    // Where the mark lies, seen from the game's own highlight on that row: far enough left to
+    // take the job icon in, and as tall as the row's contents (measured off the list's own
+    // layout and a screenshot, 2026-12-28). The highlight itself ends in a soft rim.
+    private const float PartyMarkLeft = -33f;
+    private const float PartyMarkTop = -2f;
+    private const float PartyMarkBottom = 41f;
+    private const float PartyMarkRightIn = 4f;
+
+    /// <summary>Our mark on each row — its fill and its edge — and the party list window they were put into.</summary>
     private static readonly nint[] s_partyMarks = new nint[PartyRows];
+    private static readonly nint[] s_partyEdges = new nint[PartyRows];
+
+    /// <summary>
+    /// The parts list of the mark's own picture, made once and kept until the game closes.
+    /// 🔴 Never given back, on purpose: a frame the game has not finished may still draw from
+    /// the texture, and eight kilobytes are cheaper than a crash on unload.
+    /// </summary>
+    private static nint s_markArt;
+    private static bool s_markArtFailed;
 
     private static nint s_partyMarksAddon;
 
@@ -1386,8 +1393,8 @@ internal static class NativeUi
     /// </summary>
     /// <param name="addonAddress">The party list window the lifecycle handed us.</param>
     /// <param name="colours">
-    /// Per row, top to bottom: the mark's colour as ImGui packs one, its alpha the strength;
-    /// zero for no mark on that row.
+    /// Per row, in the order of <see cref="ReadPartyRows"/>: the mark's colour as ImGui packs
+    /// one, its alpha the strength; zero for no mark on that row.
     /// </param>
     public static unsafe void UpdatePartyMarks(nint addonAddress, ReadOnlySpan<uint> colours)
     {
@@ -1401,19 +1408,26 @@ internal static class NativeUi
         if (s_partyMarksAddon != 0 && s_partyMarksAddon != addonAddress)
         {
             Array.Clear(s_partyMarks);
+            Array.Clear(s_partyEdges);
             s_partyMarksAddon = 0;
         }
 
-        int shown = Math.Clamp(list->MemberCount, 0, PartyRows);
-
         for (int row = 0; row < PartyRows; row++)
         {
-            ref var member = ref list->PartyMembers[row];
-            AtkNineGridNode* glow = member.TargetGlow;
+            var member = PartyRow(list, row);
+            AtkNineGridNode* glow = member->TargetGlow;
             var mark = (AtkNineGridNode*)s_partyMarks[row];
-            uint colour = row < shown && row < colours.Length ? colours[row] : 0u;
+            var edge = (AtkNineGridNode*)s_partyEdges[row];
+            uint colour = row < colours.Length ? colours[row] : 0u;
 
-            if (glow is null || glow->AtkResNode.ParentNode is null || member.PartyMemberComponent is null)
+            if (glow is null || member->PartyMemberComponent is null)
+            {
+                continue;
+            }
+
+            // The game's highlight container, and what it hangs in: the row itself.
+            AtkResNode* container = glow->AtkResNode.ParentNode;
+            if (container is null || container->ParentNode is null)
             {
                 continue;
             }
@@ -1425,44 +1439,142 @@ internal static class NativeUi
                     continue;
                 }
 
-                mark = NewNineGridLike(glow, PartyMarkNodeId + (uint)row, glow->PartId);
-                if (mark is null)
+                AtkUldPartsList* art = MarkArt();
+                if (art is null)
                 {
+                    return;
+                }
+
+                mark = NewMarkPiece(glow, PartyMarkNodeId + (uint)row, art, 1u);
+                edge = NewMarkPiece(glow, PartyEdgeNodeId + (uint)row, art, 0u);
+                if (mark is null || edge is null)
+                {
+                    FreeNineGrid(mark);
+                    FreeNineGrid(edge);
                     continue;
                 }
 
-                LinkLast(glow->AtkResNode.ParentNode, &mark->AtkResNode);
-                member.PartyMemberComponent->UldManager.UpdateDrawNodeList();
+                // Right after the container, so the mark is drawn where the game's own
+                // highlight is: behind the name, the bars and the icons.
+                LinkAfter(container, &mark->AtkResNode);
+                LinkAfter(&mark->AtkResNode, &edge->AtkResNode);
+                member->PartyMemberComponent->UldManager.UpdateDrawNodeList();
                 s_partyMarks[row] = (nint)mark;
+                s_partyEdges[row] = (nint)edge;
                 s_partyMarksAddon = addonAddress;
             }
 
-            AtkResNode* node = &mark->AtkResNode;
-
             if (colour == 0u)
             {
-                node->NodeFlags &= ~NodeFlags.Visible;
+                mark->AtkResNode.NodeFlags &= ~NodeFlags.Visible;
+                edge->AtkResNode.NodeFlags &= ~NodeFlags.Visible;
                 continue;
             }
 
-            // Exactly where the game puts its own glow, so the mark is the glow's shape on
-            // that row whatever the list's layout, scale or row height.
-            node->SetPositionFloat(glow->AtkResNode.X, glow->AtkResNode.Y);
-            node->SetWidth(glow->AtkResNode.Width);
-            node->SetHeight(glow->AtkResNode.Height);
+            // Hung on the game's own highlight, so it follows the list's layout and scale.
+            float left = container->X + glow->AtkResNode.X + PartyMarkLeft;
+            float top = container->Y + glow->AtkResNode.Y + PartyMarkTop;
+            float width = glow->AtkResNode.Width - PartyMarkLeft - PartyMarkRightIn;
+            const float height = PartyMarkBottom - PartyMarkTop;
 
-            // Add only, as on the cast bar: the glow art's own colour counts for nothing and
-            // its shape is filled with exactly ours.
-            node->MultiplyRed = 0;
-            node->MultiplyGreen = 0;
-            node->MultiplyBlue = 0;
-            node->AddRed = (short)(colour & 0xFFu);
-            node->AddGreen = (short)((colour >> 8) & 0xFFu);
-            node->AddBlue = (short)((colour >> 16) & 0xFFu);
-            node->Color.A = (byte)((colour >> 24) & 0xFFu);
-            node->NodeFlags |= NodeFlags.Visible;
-            node->DrawFlags |= 1u;
+            // The edge always at full strength, the fill as strong as the player set it — the same two
+            // rules the settings preview is drawn by.
+            float strength = ((colour >> 24) & 0xFFu) * Tokens.Metric.LegacyWash;
+            PlaceMarkPiece(mark, left, top, width, height, colour, (byte)MathF.Round(strength));
+            PlaceMarkPiece(edge, left, top, width, height, colour, byte.MaxValue);
         }
+    }
+
+    private static unsafe AtkNineGridNode* NewMarkPiece(AtkNineGridNode* glow, uint id, AtkUldPartsList* art, uint part)
+    {
+        AtkNineGridNode* node = NewNineGridLike(glow, id, glow->PartId);
+        if (node is null)
+        {
+            return null;
+        }
+
+        node->PartsList = art;
+        node->PartId = part;
+        node->TopOffset = MarkShape.Corner;
+        node->BottomOffset = MarkShape.Corner;
+        node->LeftOffset = MarkShape.Corner;
+        node->RightOffset = MarkShape.Corner;
+        return node;
+    }
+
+    private static unsafe void PlaceMarkPiece(AtkNineGridNode* piece, float x, float y, float width, float height, uint colour, byte alpha)
+    {
+        AtkResNode* node = &piece->AtkResNode;
+        node->SetPositionFloat(x, y);
+        node->SetWidth((ushort)width);
+        node->SetHeight((ushort)height);
+
+        // Add only, as on the cast bar: the picture is a shape, filled with exactly our colour.
+        node->MultiplyRed = 0;
+        node->MultiplyGreen = 0;
+        node->MultiplyBlue = 0;
+        node->AddRed = (short)(colour & 0xFFu);
+        node->AddGreen = (short)((colour >> 8) & 0xFFu);
+        node->AddBlue = (short)((colour >> 16) & 0xFFu);
+        node->Color.A = alpha;
+        node->NodeFlags |= NodeFlags.Visible;
+        node->DrawFlags |= 1u;
+    }
+
+    /// <summary>
+    /// The mark's own picture, in the form the game's nodes take their art: a parts list with
+    /// the edge first and the fill second. Null when it could not be made, said once.
+    /// </summary>
+    private static unsafe AtkUldPartsList* MarkArt()
+    {
+        if (s_markArt != 0 || s_markArtFailed)
+        {
+            return (AtkUldPartsList*)s_markArt;
+        }
+
+        try
+        {
+            nint texture = Services.Textures.ConvertToKernelTexture(
+                Services.Textures.CreateFromRaw(
+                    Dalamud.Interface.Textures.RawImageSpecification.Rgba32(MarkShape.Width, MarkShape.Height),
+                    MarkShape.Pixels(),
+                    "WispUI party mark"));
+
+            if (texture == 0)
+            {
+                throw new InvalidOperationException("The game made no texture.");
+            }
+
+            var asset = (AtkUldAsset*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldAsset));
+            var parts = (AtkUldPart*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(2, (nuint)sizeof(AtkUldPart));
+            var list = (AtkUldPartsList*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldPartsList));
+
+            asset->Id = 1u;
+            asset->AtkTexture.Ctor();
+            asset->AtkTexture.KernelTexture = (FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture*)texture;
+            asset->AtkTexture.TextureType = TextureType.KernelTexture;
+
+            for (int i = 0; i < 2; i++)
+            {
+                parts[i].UldAsset = asset;
+                parts[i].U = (ushort)(MarkShape.Margin + (i * MarkShape.Step));
+                parts[i].V = MarkShape.Margin;
+                parts[i].Width = MarkShape.Side;
+                parts[i].Height = MarkShape.Tall;
+            }
+
+            list->Id = 1u;
+            list->PartCount = 2u;
+            list->Parts = parts;
+            s_markArt = (nint)list;
+        }
+        catch (Exception e)
+        {
+            s_markArtFailed = true;
+            Services.Log.Warning(e, "The party list marks could not be made; the list stays unmarked.");
+        }
+
+        return (AtkUldPartsList*)s_markArt;
     }
 
     /// <summary>
@@ -1483,27 +1595,33 @@ internal static class NativeUi
         if (list is null || (nint)list != owner)
         {
             Array.Clear(s_partyMarks);
+            Array.Clear(s_partyEdges);
             return;
         }
 
         for (int row = 0; row < PartyRows; row++)
         {
             var mark = (AtkNineGridNode*)s_partyMarks[row];
+            var edge = (AtkNineGridNode*)s_partyEdges[row];
             s_partyMarks[row] = 0;
+            s_partyEdges[row] = 0;
 
-            if (mark is null)
+            // Made and taken out together, so one without the other does not happen.
+            if (mark is null || edge is null)
             {
                 continue;
             }
 
+            Unlink(&edge->AtkResNode);
             Unlink(&mark->AtkResNode);
 
-            AtkComponentBase* component = list->PartyMembers[row].PartyMemberComponent;
+            AtkComponentBase* component = PartyRow(list, row)->PartyMemberComponent;
             if (component is not null)
             {
                 component->UldManager.UpdateDrawNodeList();
             }
 
+            FreeNineGrid(edge);
             FreeNineGrid(mark);
         }
     }
@@ -1518,62 +1636,76 @@ internal static class NativeUi
     }
 
     /// <summary>
-    /// Writes the first party row's target glow to the log — where it sits, how big it is,
-    /// which art it wears. ⚠️ A diagnostic for <c>/wisp status</c>, builds strings.
+    /// Writes each row of the party list to the log: who the game says is on it, which effects
+    /// the game itself calls removable, and whether our mark is really on the screen.
+    /// ⚠️ A diagnostic for <c>/wisp status</c>, builds strings. No names, only ids.
     /// </summary>
-    public static unsafe void DumpPartyGlow()
+    public static unsafe void DumpPartyRows()
     {
         var list = (FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList*)Services.GameGui.GetAddonByName("_PartyList", 1).Address;
-        if (list is null)
+        var numbers = FFXIVClientStructs.FFXIV.Client.UI.Arrays.PartyListNumberArray.Instance();
+        if (list is null || numbers is null || AgentHUD.Instance() is null)
         {
-            Services.Log.Information("[party] no _PartyList window.");
+            Services.Log.Information("[party] no party list window or no data for it.");
             return;
         }
 
-        for (int row = 0; row < Math.Clamp(list->MemberCount, 0, PartyRows); row++)
+        Services.Log.Information(
+            "[party] players {0}, companions {1}, cross-world {2}, list shown {3}; Dalamud counts {4}, the HUD agent {5}.",
+            numbers->PartyListCount,
+            numbers->TrustCount,
+            numbers->IsCrossRealmParty,
+            list->AtkUnitBase.IsVisible,
+            Services.Party.Length,
+            AgentHUD.Instance()->PartyMemberCount);
+
+        Span<uint> rows = stackalloc uint[PartyRows];
+        ReadPartyRows(rows);
+        var effects = new StatusEntry[StatusCapacity];
+
+        for (int row = 0; row < PartyRows; row++)
         {
-            AtkNineGridNode* glow = list->PartyMembers[row].TargetGlow;
-            if (glow is null)
+            if (rows[row] == 0u)
             {
-                Services.Log.Information("[party] row {0}: no glow", row);
                 continue;
             }
 
-            AtkResNode* g = &glow->AtkResNode;
-            Services.Log.Information(
-                "[party] row {0}: glow at ({1:0.0},{2:0.0}) size {3}x{4} screen ({5:0.0},{6:0.0}) shown={7} part {8} of {9} slices l{10} t{11} r{12} b{13} ours={14}",
-                row,
-                g->X,
-                g->Y,
-                g->Width,
-                g->Height,
-                g->ScreenX,
-                g->ScreenY,
-                (g->NodeFlags & NodeFlags.Visible) != 0,
-                glow->PartId,
-                glow->PartsList is null ? 0u : glow->PartsList->PartCount,
-                glow->LeftOffset,
-                glow->TopOffset,
-                glow->RightOffset,
-                glow->BottomOffset,
-                s_partyMarks[row] != 0);
+            Span<int> data = row < PlayerRows
+                ? numbers->PartyMembers[row].Data
+                : numbers->TrustMembers[row - PlayerRows].Data;
+            int listed = Math.Clamp(data[RowNumberStatusCount], 0, 10);
+            int removable = 0;
 
-            // The other highlight a row has. Which of the two is the game's hover band
-            // (Florian, 2026-09-25: the mark should cover exactly that) is what this settles.
-            AtkNineGridNode* flash = list->PartyMembers[row].ClickFlash;
-            if (flash is not null)
+            for (int i = 0; i < listed; i++)
             {
-                AtkResNode* f = &flash->AtkResNode;
-                Services.Log.Information(
-                    "[party] row {0}: flash at ({1:0.0},{2:0.0}) size {3}x{4} shown={5} part {6}",
-                    row,
-                    f->X,
-                    f->Y,
-                    f->Width,
-                    f->Height,
-                    (f->NodeFlags & NodeFlags.Visible) != 0,
-                    flash->PartId);
+                removable += data[RowNumberDispellable + i] != 0 ? 1 : 0;
             }
+
+            nint world = FindByEntityId(rows[row]);
+            int count = ReadCharacterStatuses(world, effects);
+            int ours = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                ours += Data.StatusData.Of(effects[i].StatusId).CanDispel ? 1 : 0;
+            }
+
+            AtkNineGridNode* glow = PartyRow(list, row)->TargetGlow;
+            AtkResNode* container = glow is null ? null : glow->AtkResNode.ParentNode;
+            var mark = (AtkNineGridNode*)s_partyMarks[row];
+
+            Services.Log.Information(
+                "[party] row {0}: entity {1:X} loaded {2} | effects: list {3} (removable {4}), world {5} (removable {6}) | highlight container shown {7} | mark made {8}, on screen {9}",
+                row,
+                rows[row],
+                world != 0,
+                listed,
+                removable,
+                count,
+                ours,
+                container is not null && (container->NodeFlags & NodeFlags.Visible) != 0,
+                mark is not null,
+                mark is not null && ShownOnScreen(&mark->AtkResNode));
         }
     }
 
