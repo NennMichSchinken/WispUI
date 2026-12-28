@@ -17,8 +17,9 @@ internal enum TextEdge
     None = 0,
 
     /// <summary>
-    /// Two dark copies of the text under the letters, a near one and a fainter far one.
-    /// Keeps their shapes exactly — a thin face stays thin.
+    /// A faint dark line hugging the letters and a shadow one pixel down and right. Keeps
+    /// their shapes exactly — a thin face stays thin — and nothing lies further out than one
+    /// pixel, which is what keeps it from reading as blur. The default (Florian, 2026-12-28).
     /// </summary>
     Shadow = 1,
 
@@ -47,10 +48,14 @@ internal enum TextEdge
 /// </summary>
 internal enum TextWeight
 {
-    /// <summary>The face exactly as it was drawn.</summary>
+    /// <summary>
+    /// The face exactly as it was drawn. The default: on one of the game's bitmap faces any
+    /// heavier step smears each letter a pixel to the right, and that is most of what used to
+    /// look out of focus (2026-12-28).
+    /// </summary>
     Normal = 0,
 
-    /// <summary>A little denser. The default, because against an outline nothing reads as heavy as it is.</summary>
+    /// <summary>A little denser, for a thin face against an outline.</summary>
     Medium = 1,
 
     /// <summary>As heavy as it goes before the counters inside letters start to close up.</summary>

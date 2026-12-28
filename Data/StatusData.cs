@@ -204,6 +204,7 @@ internal static class StatusData
         125u => true,   // Raise — Conjurer, White Mage
         173u => true,   // Resurrection — Arcanist, Summoner, Scholar
         3603u => true,  // Ascend — Astrologian
+        7523u => true,  // Verraise — Red Mage, ten seconds when not cast through Dualcast
         24287u => true, // Egeiro — Sage
         18317u => true, // Angel Whisper — Blue Mage
         12996u => true, // Raise L — Eureka

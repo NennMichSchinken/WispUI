@@ -77,6 +77,7 @@ internal static class ProfileCode
         // hanging off the live object — see Profile.Copy for the list and what is left out.
         Payload payload = new()
         {
+            Version = Configuration.CurrentVersion,
             Name = profile.Name,
             ScopeKind = profile.ScopeKind,
             Role = profile.Role,
@@ -172,6 +173,12 @@ internal static class ProfileCode
                 profile.Jobs.AddRange(payload.Jobs);
             }
 
+            // Codes before version 25 carry no number, and the same strength meant less then.
+            if (payload.Version < 25)
+            {
+                Configuration.SoftenMarks(profile.PartyFrames);
+            }
+
             // The same pass a file on disk gets. Everything above this line came from
             // somebody else; nothing below it has to wonder about that.
             profile.Sanitise();
@@ -229,6 +236,9 @@ internal static class ProfileCode
     /// </summary>
     private sealed class Payload
     {
+        /// <summary>The settings version the code was written with, or 0 in a code from before it was said.</summary>
+        public int Version { get; set; }
+
         public string? Name { get; set; }
 
         public int ScopeKind { get; set; }

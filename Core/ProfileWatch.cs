@@ -24,11 +24,12 @@ internal sealed class ProfileWatch
     private uint m_job;
 
     /// <summary>
-    /// A switch that fell due while a fight was on, or -1 for none. Held rather than
-    /// dropped: the job is already the new one, so forgetting would leave the wrong profile
-    /// on until the next change.
+    /// Whether a switch fell due while a fight was on. Held rather than dropped: the job is
+    /// already the new one, so forgetting would leave the wrong profile on until the next
+    /// change. Only that it is due, not which profile: a profile can be deleted during the
+    /// fight, and a place in the list would then mean a different one.
     /// </summary>
-    private int m_waiting = -1;
+    private bool m_waiting;
 
     private bool m_wasInCombat;
 
@@ -52,11 +53,10 @@ internal sealed class ProfileWatch
             m_job = job;
             this.Decide(job, inCombat);
         }
-        else if (m_wasInCombat && !inCombat && m_waiting >= 0)
+        else if (m_wasInCombat && !inCombat && m_waiting)
         {
             // The fight the switch was waiting on is over.
-            this.Put(m_waiting);
-            m_waiting = -1;
+            this.Decide(job, false);
         }
 
         m_wasInCombat = inCombat;
@@ -79,19 +79,12 @@ internal sealed class ProfileWatch
             wanted = m_config.Profiles.Current.Automatic ? 0 : m_config.Profiles.Active;
         }
 
-        if (wanted == m_config.Profiles.Active)
-        {
-            m_waiting = -1;
-            return;
-        }
+        m_waiting = inCombat && wanted != m_config.Profiles.Active;
 
-        if (inCombat)
+        if (!inCombat && wanted != m_config.Profiles.Active)
         {
-            m_waiting = wanted;
-            return;
+            this.Put(wanted);
         }
-
-        this.Put(wanted);
     }
 
     private void Put(int index)

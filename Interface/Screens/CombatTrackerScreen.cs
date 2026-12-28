@@ -48,6 +48,7 @@ internal sealed class CombatTrackerScreen
     private const string IdBarSpacing = "##wisp-ct-barspacing";
     private const string IdRim = "##wisp-ct-rim";
     private const string IdBackground = "##wisp-ct-background";
+    private const string IdOledCare = "##wisp-ct-oled";
     private const string IdLocked = "##wisp-ct-locked";
     private const string IdTest = "##wisp-ct-test";
     private const string IdTitleHeight = "##wisp-ct-titleheight";
@@ -108,7 +109,9 @@ internal sealed class CombatTrackerScreen
     /// <para>
     /// Once the wizard has started it stays until IINACT actually answers — installing it
     /// moves it from "missing" to "not running" for a moment, and the wizard vanishing in the
-    /// middle of step 3 would take away the one line saying it worked.
+    /// middle of step 3 would take away the one line saying it worked. Once it answers, the
+    /// filter is the last step, and that one ends with a click: whether it was set is not
+    /// something IINACT tells (Florian, 2026-12-28). Whoever had IINACT before never sees it.
     /// </para>
     /// </summary>
     public bool ShowsWizard
@@ -120,9 +123,12 @@ internal sealed class CombatTrackerScreen
 
             if (state == IinactState.Running)
             {
-                m_wizardOpen = false;
-                m_step = 0;
+                m_step = m_wizardOpen ? FilterStep : 0;
+                return m_wizardOpen;
             }
+
+            // Stopped or taken off again before the filter was set: back to installing it.
+            m_step = Math.Min(m_step, FilterStep - 1);
 
             return state == IinactState.Missing || (m_wizardOpen && state != IinactState.Unknown);
         }
@@ -412,6 +418,12 @@ internal sealed class CombatTrackerScreen
         }
 
         rowY += pitch;
+        if (this.Tick(IdOledCare, Strings.MeterOledCare, group, rowY, cfg.OledCare, Strings.MeterOledCareTooltip, true))
+        {
+            cfg.OledCare = !cfg.OledCare;
+        }
+
+        rowY += pitch;
         if (this.Tick(IdLocked, Strings.MeterLockedRow, group, rowY, cfg.Locked, Strings.MeterLockedTooltip, true))
         {
             cfg.Locked = !cfg.Locked;
@@ -503,11 +515,11 @@ internal sealed class CombatTrackerScreen
         for (int i = 0; i < WizardSteps; i++)
         {
             float start = origin.X + (i * (segment + gap));
-            uint fill = i < m_step ? Tokens.Col.Gold
-                : i == m_step ? Tokens.Col.Faded(Tokens.Col.Gold, 0.55f)
+            uint fill = i < m_step ? Tokens.Col.Accent
+                : i == m_step ? Tokens.Col.Faded(Tokens.Col.Accent, 0.55f)
                 : Tokens.Col.Control;
             dl.AddRectFilled(new Vector2(start, y), new Vector2(start + segment, y + barHeight), fill, barHeight * 0.5f);
-            Ink.Draw(dl, Ink.Role.Small, new Vector2(start, y + barHeight + Tokens.Space.Sm), i == m_step ? Tokens.Col.GoldHi : Tokens.Col.InkFaint, StepLabels[i]);
+            Ink.Draw(dl, Ink.Role.Small, new Vector2(start, y + barHeight + Tokens.Space.Sm), i == m_step ? Tokens.Col.InkAccent : Tokens.Col.InkFaint, StepLabels[i]);
         }
 
         y += barHeight + Tokens.Space.Sm + Ink.LineHeight(Ink.Role.Small);
@@ -517,6 +529,7 @@ internal sealed class CombatTrackerScreen
         {
             0 => RepoUrl,
             1 => Strings.WizardPath,
+            FilterStep => Strings.WizardFilterPath,
             _ => state switch
             {
                 IinactState.NotRunning => Strings.WizardStatusStopped,
@@ -560,15 +573,15 @@ internal sealed class CombatTrackerScreen
         Vector2 boxMax = new(left + textWidth, y + boxHeight);
         dl.AddRectFilled(boxMin, boxMax, Tokens.Col.GroupBg, Tokens.Radius.Group);
         dl.AddRect(boxMin, boxMax, Tokens.Col.Hairline, Tokens.Radius.Group, ImDrawFlags.RoundCornersAll, Tokens.Line(1f));
-        Ink.DrawWrapped(Ink.Role.Body, new Vector2(boxMin.X + pad, boxMin.Y + pad), textWidth - (pad * 2f), m_step == 1 ? Tokens.Col.GoldHi : Tokens.Col.Ink, boxText);
+        Ink.DrawWrapped(Ink.Role.Body, new Vector2(boxMin.X + pad, boxMin.Y + pad), textWidth - (pad * 2f), m_step is 1 or FilterStep ? Tokens.Col.InkAccent : Tokens.Col.Ink, boxText);
         y += boxHeight + Tokens.Space.Lg;
 
-        // Back, the step's own action, and Next — the last step has no Next: it moves on by
-        // itself once IINACT answers.
+        // Back, the step's own action, and Next. Installing has no Next, it moves on by itself
+        // once IINACT answers; the filter has no Back, there is nothing left to go back to.
         float x = left;
         float spacing = Tokens.Space.Md;
 
-        if (m_step > 0)
+        if (m_step is > 0 and < FilterStep)
         {
             if (Chrome.Button(IdBack, Strings.WizardBack, x, y, true))
             {
@@ -582,6 +595,7 @@ internal sealed class CombatTrackerScreen
         {
             0 => m_copied ? Strings.WizardCopied : Strings.WizardCopy,
             1 => Strings.WizardOpenSettings,
+            FilterStep => Strings.WizardOpenIinact,
             _ => Strings.WizardOpenInstaller,
         };
 
@@ -592,7 +606,14 @@ internal sealed class CombatTrackerScreen
 
         x += Chrome.MeasureButton(action) + spacing;
 
-        if (m_step < WizardSteps - 1 && Chrome.Button(IdNext, Strings.WizardNext, x, y, true))
+        if (m_step == FilterStep)
+        {
+            if (Chrome.Button(IdNext, Strings.WizardDone, x, y, true))
+            {
+                m_wizardOpen = false;
+            }
+        }
+        else if (m_step < FilterStep - 1 && Chrome.Button(IdNext, Strings.WizardNext, x, y, true))
         {
             m_step++;
         }
@@ -611,7 +632,7 @@ internal sealed class CombatTrackerScreen
             Dalamud.Utility.Util.OpenLink(GuideUrl);
         }
 
-        Ink.Draw(dl, Ink.Role.Small, new Vector2(left, y), linkHovered ? Tokens.Col.GoldHi : Tokens.Col.Gold, Strings.WizardGuide);
+        Ink.Draw(dl, Ink.Role.Small, new Vector2(left, y), linkHovered ? Tokens.Col.InkAccent : Tokens.Col.Accent, Strings.WizardGuide);
         y += linkSize.Y;
 
         ImGui.SetCursorScreenPos(origin);
@@ -630,6 +651,10 @@ internal sealed class CombatTrackerScreen
             // The Experimental page is where the custom repositories are listed.
             case 1:
                 Services.PluginInterface.OpenDalamudSettingsTo(SettingsOpenKind.Experimental);
+                break;
+
+            case FilterStep:
+                m_meter.OpenIinactSettings();
                 break;
 
             // Opened already searching for it, so there is one entry to click.
@@ -651,7 +676,10 @@ internal sealed class CombatTrackerScreen
     /// <summary>What the installer's search box is filled with.</summary>
     private const string IinactSearch = "IINACT";
 
-    private const int WizardSteps = 3;
+    private const int WizardSteps = 4;
+
+    /// <summary>The last step, the only one shown while IINACT already runs.</summary>
+    private const int FilterStep = WizardSteps - 1;
 
     /// <summary>How wide the wizard's text runs before it wraps, so a line stays readable in a wide window.</summary>
     private const float WizardTextWidth = 560f;
@@ -669,10 +697,10 @@ internal sealed class CombatTrackerScreen
     private const string IdAction = "##wisp-ct-wiz-action";
     private const string IdGuide = "##wisp-ct-wiz-guide";
 
-    private static readonly string[] StepLabels = { Strings.WizardStep1, Strings.WizardStep2, Strings.WizardStep3 };
-    private static readonly string[] StepKickers = { Strings.WizardKicker1, Strings.WizardKicker2, Strings.WizardKicker3 };
-    private static readonly string[] StepTitles = { Strings.WizardTitle1, Strings.WizardTitle2, Strings.WizardTitle3 };
-    private static readonly string[] StepBodies = { Strings.WizardBody1, Strings.WizardBody2, Strings.WizardBody3 };
+    private static readonly string[] StepLabels = { Strings.WizardStep1, Strings.WizardStep2, Strings.WizardStep3, Strings.WizardStep4 };
+    private static readonly string[] StepKickers = { Strings.WizardKicker1, Strings.WizardKicker2, Strings.WizardKicker3, Strings.WizardKicker4 };
+    private static readonly string[] StepTitles = { Strings.WizardTitle1, Strings.WizardTitle2, Strings.WizardTitle3, Strings.WizardTitle4 };
+    private static readonly string[] StepBodies = { Strings.WizardBody1, Strings.WizardBody2, Strings.WizardBody3, Strings.WizardBody4 };
 
     // The wizard's place, in memory only: coming back to the page later starts it where the
     // player left it, and a restart starts it over, which is what anybody would expect.

@@ -312,7 +312,7 @@ internal static class EditOverlay
 
             // The window sizes itself to what was drawn into it, which nothing here does
             // through ImGui's own cursor — so it is told.
-            float width = buttonX - at.X + Ink.Measure(Ink.Role.Body, Strings.EditModeDone).X + (Tokens.Space.Lg * 2f);
+            float width = buttonX - at.X + Chrome.MeasureButton(Strings.EditModeDone);
             ImGui.Dummy(new Vector2(width, rowHeight));
         }
 

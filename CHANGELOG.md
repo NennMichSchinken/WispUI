@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0 — 2026-12-28
+
+### New
+
+- The settings window and the meter look like the game's own, in all eight colour themes.
+- Click a bar in the meter for that player's top skills, or open Details for every skill and a chart of the fight.
+- OLED care: the meter darkens when nothing happens and moves by a pixel a minute against burn-in.
+- FPS and ping next to the clock.
+
+### Changed
+
+- WispUI's own party frames are gone, and the marks now live on the game's party list only.
+- The cleanse and raise marks frame the whole row and fade to the right like the list itself.
+- The mouse ring no longer lags behind the pointer.
+- The cast bar shows no mark on casts you can walk through, on mounts and on items.
+- Text is sharp in the game's own font, which is the new default.
+- The nine bar styles are redrawn, so you can tell them apart.
+
+### Fixed
+
+- The meter missed second hits, heals from attacks and most PvP skills.
+- A fight could go missing when the next one started right after it.
+- The cleanse and raise marks did not show up on every row.
+- The Defaults button did nothing.
+
 ## 0.2.1 — 2026-10-28
 
 ### New

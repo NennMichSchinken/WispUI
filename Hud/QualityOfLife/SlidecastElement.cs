@@ -22,6 +22,11 @@ namespace WispUI.Hud.QualityOfLife;
 /// connection and later on a bad one — which a fixed half-second mark cannot say.
 /// </para>
 /// <para>
+/// Only casts that standing still matters for wear it (Florian, 2026-12-28, after a machinist's
+/// shot that is fired on the run stayed red to the end). A mount or an item gets none either:
+/// the server never says when it has taken one, and no mark is better than a wrong one.
+/// </para>
+/// <para>
 /// 🔴 The window is a node inside the game's own cast bar, wearing the bar's own gauge art
 /// (Florian, 2026-09-25). Three drawn rectangles each missed the rounded rim; the art drawn
 /// by ImGui fitted but could only be tinted darker than its colour. A node is drawn by the
@@ -34,7 +39,35 @@ internal sealed class SlidecastElement : HudElement, IDisposable
 {
     private const string CastBarAddon = "_CastBar";
 
+    /// <summary>
+    /// The two player skills with a cast that are made to be fired while walking, both PvP:
+    /// Powerful Shot and Blast Charge. The only ranged weaponskills with a cast time in the
+    /// game's data (looked up 2026-12-28); anything new is caught by <see cref="WalkedThrough"/>.
+    /// </summary>
+    private const uint PowerfulShot = 29391u;
+    private const uint BlastCharge = 29402u;
+
+    /// <summary>How much of a new measurement goes into where the window starts.</summary>
+    private const float LeadShare = 0.3f;
+
     private readonly Configuration m_config;
+
+    // The cast on the bar: which one, whether it is worth a window, and since when it has been
+    // walked through.
+    private uint m_sequence;
+    private float m_elapsed;
+    private bool m_unanswerable;
+    private bool m_wasTaken;
+    private bool m_walked;
+    private float m_walkFrom = -1f;
+
+    /// <summary>
+    /// How long before the end the server's word has been arriving, over the last casts. The
+    /// rule is half a second, but the word needs its way here, so a window drawn at half a
+    /// second stayed red for its first tenth. Kept for a whole cast: it never moves during one.
+    /// </summary>
+    private float m_measured = Tokens.Metric.SlideSeconds;
+    private float m_lead = Tokens.Metric.SlideSeconds;
 
     public SlidecastElement(Configuration config)
     {
@@ -86,13 +119,28 @@ internal sealed class SlidecastElement : HudElement, IDisposable
             return;
         }
 
-        bool casting = NativeUi.ReadOwnCast(out _, out float total, out bool taken);
+        bool casting = NativeUi.ReadOwnCast(out float elapsed, out float total, out bool taken, out uint sequence, out uint action);
+        float left = total - elapsed;
+
+        if (!casting)
+        {
+            m_sequence = 0u;
+        }
+        else
+        {
+            this.Follow(sequence, elapsed, left, ref taken);
+            casting = sequence != 0u
+                && action is not (0u or PowerfulShot or BlastCharge)
+                && !m_unanswerable
+                && !m_walked;
+        }
+
         Configuration.QualityOfLifeConfig cfg = m_config.QualityOfLife;
 
         NativeUi.UpdateSlideWindow(
             args.Addon.Address,
             casting,
-            SlideStart(total),
+            SlideStart(total, m_lead),
             taken && cfg.SlidecastFill,
             taken ? cfg.SlidecastReadyColour : cfg.SlidecastWaitColour,
             Tokens.Col.Faded(cfg.SlidecastReadyColour, Tokens.Metric.SlideReadyAlpha));
@@ -104,6 +152,60 @@ internal sealed class SlidecastElement : HudElement, IDisposable
     /// Where the window starts, as a share of the bar. A cast shorter than the window is all
     /// window, and that is true: it can be moved out of from the start.
     /// </summary>
-    private static float SlideStart(float total) =>
-        total > 0f ? MathF.Max(0f, 1f - (Tokens.Metric.SlideSeconds / total)) : 1f;
+    private static float SlideStart(float total, float lead) =>
+        total > 0f ? MathF.Max(0f, 1f - (lead / total)) : 1f;
+
+    /// <summary>Keeps up with the cast on the bar: whether it can be judged, and what it teaches.</summary>
+    private void Follow(uint sequence, float elapsed, float left, ref bool taken)
+    {
+        // A lower time than before is a new cast too, even one that kept the old number.
+        bool fresh = sequence != m_sequence || elapsed < m_elapsed;
+        m_elapsed = elapsed;
+
+        if (fresh)
+        {
+            m_sequence = sequence;
+            m_lead = m_measured;
+            m_wasTaken = false;
+            m_walked = false;
+            m_walkFrom = -1f;
+
+            // Taken before it has properly begun: the numbers are left over from the cast
+            // before, so this one will not get an answer of its own.
+            m_unanswerable = taken && left > Tokens.Metric.SlideEarliest;
+        }
+
+        taken &= left <= Tokens.Metric.SlideEarliest;
+
+        if (taken && !m_wasTaken && !m_unanswerable)
+        {
+            m_measured += (Math.Clamp(left, 0f, Tokens.Metric.SlideSeconds) - m_measured) * LeadShare;
+        }
+
+        m_wasTaken = taken;
+        // Not in the last stretch: setting off a moment early on a slow line is not proof of
+        // anything, and the mark would be gone just when it should turn.
+        m_walked |= this.WalkedThrough(elapsed) && left > Tokens.Metric.SlideEarliest;
+    }
+
+    /// <summary>
+    /// Whether the player has been walking for a moment and the cast is still running. Then
+    /// this one allows it, whatever it is, and there is nothing to warn about. A moment,
+    /// because the last step before standing still reaches into the start of most casts.
+    /// </summary>
+    private bool WalkedThrough(float elapsed)
+    {
+        if (!NativeUi.PlayerMoving())
+        {
+            m_walkFrom = -1f;
+            return false;
+        }
+
+        if (m_walkFrom < 0f)
+        {
+            m_walkFrom = elapsed;
+        }
+
+        return elapsed - m_walkFrom >= Tokens.Metric.SlideWalkSeconds;
+    }
 }

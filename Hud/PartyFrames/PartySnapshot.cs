@@ -88,6 +88,12 @@ internal struct PartyMemberSnapshot
     public int PartyNumber;
 
     /// <summary>
+    /// The row of the game's list they stand on, as <see cref="NativeUi.ReadPartyRows"/>
+    /// counts them, or -1 when they are on none. Where a mark for them goes.
+    /// </summary>
+    public int ListRow;
+
+    /// <summary>
     /// The member's place in the party list Dalamud hands us, counting from zero — untouched
     /// by any sorting. Nothing uses it any more; kept because it is one of the three numbers
     /// that could be meant by "which member" and the distinction is worth being able to see.
@@ -276,6 +282,19 @@ internal sealed class PartySnapshot
     /// </summary>
     private readonly NativeUi.HudPartyMemberInfo[] m_order =
         new NativeUi.HudPartyMemberInfo[NativeUi.HudPartyCapacity];
+
+    /// <summary>Who stands on each row of the game's list, by entity id. Read once a frame.</summary>
+    private readonly uint[] m_rows = new uint[NativeUi.PartyRows];
+
+    /// <summary>
+    /// While this lies ahead, everybody counts as carrying something removable, so the marks
+    /// and the squares can be checked in the game without waiting for a real one. Set by
+    /// <c>/wisp test</c>, in the clock of <see cref="Environment.TickCount64"/>.
+    /// </summary>
+    private static long s_testUntil;
+
+    /// <summary>Starts that check for a number of seconds.</summary>
+    public static void TestDispels(int seconds) => s_testUntil = Environment.TickCount64 + (seconds * 1000L);
 
     /// <summary>
     /// Every member's afflictions, laid end to end: member <c>i</c> owns
@@ -485,15 +504,21 @@ internal sealed class PartySnapshot
             count++;
         }
 
-        Order(m_members, count);
-
         // Alone, the party list is empty and the player is not in it. They are still the one
         // person a party frame would be about, so they take the first slot.
-        this.IsSolo = count == 0;
-        if (this.IsSolo)
+        if (count == 0)
         {
             count = this.CollectLocalPlayer();
         }
+
+        // 🔴 And whoever the game lists that Dalamud's party list does not know: the NPC
+        // companions of Duty Support and Trust, and a cross-world party outside a duty. For
+        // those the list above is empty, so without this the player was the whole party.
+        NativeUi.ReadPartyRows(m_rows);
+        count = this.CollectListed(count);
+        this.IsSolo = count <= 1;
+
+        Order(m_members, count);
 
         this.Count = count;
 
@@ -533,6 +558,9 @@ internal sealed class PartySnapshot
             slot.PartyNumber = i + 1;
             slot.HudIndex = -1;
             slot.PartyIndex = -1;
+
+            // On no row of the game's list, so arranging things never marks a real person.
+            slot.ListRow = -1;
 
             // Nobody to open a menu on. Minus one is what the call refuses, so a stand-in
             // cannot reach a real person's menu even if something did ask.
@@ -701,6 +729,11 @@ internal sealed class PartySnapshot
             }
 
             Insert(m_auras, start, ref slot.AuraCount, entry, facts, duration, born, oldestFirst: true);
+        }
+
+        if (Environment.TickCount64 < s_testUntil)
+        {
+            slot.HasDispellable = true;
         }
     }
 
@@ -1060,6 +1093,93 @@ internal sealed class PartySnapshot
     /// combat effect and well below food, company buffs and the roulette bonus.
     /// </summary>
     private const float Carried = 15f * 60f;
+
+    /// <summary>
+    /// Ties every member to the row the game shows them on, and adds the people on that list
+    /// who are not here yet. Only those the game has loaded: somebody who is not has no
+    /// effects to read and nothing that could be done for them.
+    /// </summary>
+    /// <returns>How many members there are now.</returns>
+    private int CollectListed(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            m_members[i].ListRow = -1;
+        }
+
+        int number = 0;
+
+        for (int row = 0; row < m_rows.Length; row++)
+        {
+            uint entityId = m_rows[row];
+
+            if (entityId == 0u)
+            {
+                continue;
+            }
+
+            // The number they are called out by: companions carry on where the players end.
+            number = row < NativeUi.PlayerRows ? row + 1 : number + 1;
+
+            int known = -1;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (m_members[i].EntityId == entityId)
+                {
+                    known = i;
+                    break;
+                }
+            }
+
+            if (known >= 0)
+            {
+                m_members[known].ListRow = row;
+                m_members[known].PartyNumber = number;
+                continue;
+            }
+
+            nint world = NativeUi.FindByEntityId(entityId);
+
+            if (count >= Capacity || !NativeUi.ReadWorldMember(world, out NativeUi.MemberFacts facts))
+            {
+                continue;
+            }
+
+            ref PartyMemberSnapshot slot = ref m_members[count];
+
+            if (slot.NameKey != entityId || slot.Name is null)
+            {
+                slot.NameKey = entityId;
+                slot.Name = NativeUi.WorldName(world);
+            }
+
+            slot.EntityId = entityId;
+            slot.ListRow = row;
+            slot.PartyNumber = number;
+            slot.PartyIndex = -1;
+            slot.HudIndex = -1;
+            slot.JobId = facts.ClassJob;
+            slot.Role = Jobs.Role(slot.JobId);
+            slot.Hp = facts.Hp;
+            slot.MaxHp = facts.MaxHp;
+            slot.Mp = facts.Mp;
+            slot.MaxMp = facts.MaxMp;
+            slot.Shield = facts.Shield;
+            slot.IsLocalPlayer = entityId == m_localEntityId;
+            slot.IsLeader = false;
+            slot.HasData = facts.MaxHp > 0;
+            slot.Presence = PartyPresence.Here;
+
+            // 🔴 Never read as a party structure: this is an object in the world, and the
+            // effects are looked up through the entity id again anyway.
+            slot.Address = world;
+
+            count++;
+        }
+
+        return count;
+    }
 
     private int CollectLocalPlayer()
     {

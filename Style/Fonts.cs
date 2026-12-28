@@ -74,6 +74,51 @@ internal static class Fonts
     /// <summary>Hints, badges, version chips.</summary>
     public static IFontHandle Small => s_small ?? Fallback;
 
+    /// <summary>How close to a shipped size a wish has to be to get it, in pixels.</summary>
+    private const float NativeReach = 0.5f;
+
+    /// <summary>How far from 100 % the interface scale may be and still leave the text at its own size.</summary>
+    private const float ScaleSlack = 0.01f;
+
+    /// <summary>
+    /// The size nearest to a wish at which a face is sharp: any whole pixel for a face from a
+    /// file, one of the few the game ships for its own. For a size the layout derives — the
+    /// figure on a Quick Dispel square — not for one the player set.
+    /// </summary>
+    public static float CrispHudSize(string faceName, float pixels)
+    {
+        FontChoice face = FontLibrary.Find(faceName);
+
+        if (face.FilePath is not null)
+        {
+            return MathF.Round(pixels);
+        }
+
+        float best = MathF.Round(pixels);
+        float distance = float.MaxValue;
+
+        foreach (GameFontFamilyAndSize step in GameSizes)
+        {
+            var style = new GameFontStyle(step);
+
+            if (style.Family == face.GameFamily && MathF.Abs(style.BaseSizePx - pixels) < distance)
+            {
+                distance = MathF.Abs(style.BaseSizePx - pixels);
+                best = MathF.Round(style.BaseSizePx);
+            }
+        }
+
+        return best;
+    }
+
+    private static readonly GameFontFamilyAndSize[] GameSizes =
+    {
+        GameFontFamilyAndSize.Axis96, GameFontFamilyAndSize.Axis12, GameFontFamilyAndSize.Axis14, GameFontFamilyAndSize.Axis18, GameFontFamilyAndSize.Axis36,
+        GameFontFamilyAndSize.Jupiter16, GameFontFamilyAndSize.Jupiter20, GameFontFamilyAndSize.Jupiter23, GameFontFamilyAndSize.Jupiter46,
+        GameFontFamilyAndSize.MiedingerMid10, GameFontFamilyAndSize.MiedingerMid12, GameFontFamilyAndSize.MiedingerMid14, GameFontFamilyAndSize.MiedingerMid18, GameFontFamilyAndSize.MiedingerMid36,
+        GameFontFamilyAndSize.TrumpGothic184, GameFontFamilyAndSize.TrumpGothic23, GameFontFamilyAndSize.TrumpGothic34, GameFontFamilyAndSize.TrumpGothic68,
+    };
+
     private static IFontHandle Fallback => Services.PluginInterface.UiBuilder.DefaultFontHandle;
 
     /// <summary>True once the handles have been built at least once.</summary>
@@ -201,10 +246,18 @@ internal static class Fonts
                 // The weight has its own knob here, applied by Dalamud as it renders the game's
                 // bitmap rather than as rasteriser coverage. Same three steps to the player,
                 // so the setting means one thing whichever kind of face is chosen.
-                HudHandle[i] = atlas.NewGameFontHandle(new GameFontStyle(face.GameFamily, size)
+                var style = new GameFontStyle(face.GameFamily, size);
+
+                // Within half a pixel of a size the game ships, that size exactly. Thirteen
+                // pixels is the game's 12.8, and stretching it by the difference softened
+                // every letter for a gain nobody can see.
+                if (MathF.Abs(style.BaseSizePx - size) <= NativeReach)
                 {
-                    Weight = GameWeight(s_hudWeight),
-                });
+                    style.SizePx = style.BaseSizePx;
+                }
+
+                style.Weight = GameWeight(s_hudWeight);
+                HudHandle[i] = atlas.NewGameFontHandle(style);
                 continue;
             }
 
@@ -346,7 +399,10 @@ internal static class Fonts
         // A role either takes the step's own size — the sharp case — or asks for a size of
         // its own, which costs a resample. Either way the interface scale applies on top.
         float wanted = targetPx > Tokens.FontRole.Native ? targetPx : style.SizePx;
-        float scaled = Tokens.Scale == 1f ? wanted : MathF.Round(wanted * Tokens.Scale);
+
+        // A slider let go at 99.6 % is a slider meant to be at 100 %. Rounding from there
+        // took the small text off the game's 12.8 px and made it soft (2026-12-28).
+        float scaled = MathF.Abs(Tokens.Scale - 1f) < ScaleSlack ? wanted : MathF.Round(wanted * Tokens.Scale);
 
         if (scaled != style.SizePx)
         {

@@ -16,6 +16,11 @@ namespace WispUI.Hud.QualityOfLife;
 /// Florian wants kept (2026-10-16).
 /// </para>
 /// <para>
+/// Most of the time there is nothing to draw: the ring is part of the pointer Windows draws
+/// (see <see cref="PointerRing"/>), which is the only way it never trails. This draws it where
+/// the pointer is not the game's: hidden while the camera turns, or another plugin's.
+/// </para>
+/// <para>
 /// 🔴 Drawn into the foreground list, not the background one every other element shares. The
 /// ring belongs to the pointer, and the pointer is over everything — the settings window
 /// included, which is also where somebody is when they are choosing its size.
@@ -24,13 +29,15 @@ namespace WispUI.Hud.QualityOfLife;
 internal sealed class CursorRingElement : HudElement
 {
     private readonly Configuration m_config;
+    private readonly PointerRing m_pointer;
 
     private bool m_shown;
     private Vector2 m_centre;
 
-    public CursorRingElement(Configuration config)
+    public CursorRingElement(Configuration config, PointerRing pointer)
     {
         m_config = config;
+        m_pointer = pointer;
     }
 
     public override string Name => Strings.GroupCursorRing;
@@ -41,7 +48,11 @@ internal sealed class CursorRingElement : HudElement
     {
         // ImGui's own word for "the pointer is not over the game", which it gives as a
         // position no screen has.
-        m_shown = ImGui.IsMousePosValid() && NativeUi.GameCursorShown();
+        m_shown = ImGui.IsMousePosValid() && NativeUi.GameCursorShown() && !m_pointer.OnScreen();
+        if (!m_shown)
+        {
+            return;
+        }
 
         // Asked of Windows now rather than read from ImGui, which took it at the start of the
         // game's frame: a ring drawn from that trails the pointer (see NativeUi.CursorNow).
@@ -62,10 +73,27 @@ internal sealed class CursorRingElement : HudElement
 
         // Sized across the outer edge, so the number on the slider is the size on screen. A
         // line can be at most half of that, or the ring closes into a disc.
-        float size = Tokens.WorldPx(cfg.CursorRingSize);
-        float line = MathF.Min(Tokens.WorldLine(cfg.CursorRingThickness), size * 0.5f);
+        Measure(cfg, out float size, out float line);
         float radius = (size - line) * 0.5f;
 
         ImGui.GetForegroundDrawList().AddCircle(m_centre, radius, cfg.CursorRingColour, 0, line);
+    }
+
+    /// <summary>
+    /// Hands the pointer the ring as it is set right now, or takes it off. Called every tick by
+    /// the plugin itself: the shared tick leaves out what is switched off, and switching off is
+    /// exactly what this has to hear about.
+    /// </summary>
+    public void SettlePointer()
+    {
+        Configuration.QualityOfLifeConfig cfg = m_config.QualityOfLife;
+        Measure(cfg, out float size, out float line);
+        m_pointer.Settle(cfg.CursorRingEnabled, size, line, cfg.CursorRingColour);
+    }
+
+    private static void Measure(Configuration.QualityOfLifeConfig cfg, out float size, out float line)
+    {
+        size = Tokens.WorldPx(cfg.CursorRingSize);
+        line = MathF.Min(Tokens.WorldLine(cfg.CursorRingThickness), size * 0.5f);
     }
 }

@@ -58,8 +58,8 @@ internal readonly struct BarStyle
     /// 🔴 A colour whose brightest channel already sits at 255 — <c>#006EFF</c>, most job
     /// colours — cannot be brightened without its other channels rising, and that IS moving
     /// toward white. "A lighter blue" and "a little toward white" are the same movement; only
-    /// the amount decides whether it reads as the job colour or as a white overlay. Measured
-    /// against real bars at four amounts and settled at 0.35 (Florian, 2026-09-18).
+    /// the amount decides whether it reads as the job colour or as a white overlay. Judged
+    /// against real bars, twice; the numbers in use stand at the top of the list.
     /// </para>
     /// </summary>
     public readonly float LitAmount;
@@ -129,29 +129,23 @@ internal readonly struct BarStyle
 /// </summary>
 internal static class BarStyles
 {
-    /// <summary>
-    /// How far the glow styles carry the lit tone toward white, and how opaque their light
-    /// layer gets. One pair for the whole family, so the four never drift apart — picked off a
-    /// ladder of five strengths shown on real bars in four job colours (Florian, 2026-09-18).
-    /// </summary>
-    private const float GlowLit = 0.35f;
+    // How far each light layer carries the lit tone toward white, and how opaque it gets.
+    //
+    // The first set of numbers was picked off a ladder on real bars (Florian, 2026-09-18), and
+    // four of the nine styles still looked alike at the height a bar really has. The second set
+    // came with new pictures and was chosen side by side at 22 pixels (Florian, 2026-12-28):
+    // the solid styles get a thin edge of light, the glows a stronger one, and the aurora the
+    // strongest, because its light is a narrow curtain that averages out dimmer than a band
+    // across the whole width.
+    private const float EdgeLit = 0.35f;
+    private const float EdgeStrength = 0.6f;
 
-    private const float GlowStrength = 0.68f;
+    private const float GlowLit = 0.4f;
+    private const float GlowStrength = 0.8f;
+    private const float GlowSideStrength = 0.85f;
 
-    /// <summary>
-    /// The aurora carries its own, stronger pair.
-    /// <para>
-    /// Not a second opinion about how bright a glow should be — the same numbers genuinely
-    /// read weaker here. The three lit shapes put their brightest value across the whole
-    /// width, so the peak is most of what you see. The aurora's peak is a curtain a few pixels
-    /// wide and everything between the curtains sits far below it, so at the shared strength
-    /// the bar averages out dimmer than the others even though the peaks match (Florian,
-    /// 2026-09-18, seeing it beside them in game).
-    /// </para>
-    /// </summary>
-    private const float AuroraLit = 0.45f;
-
-    private const float AuroraStrength = 0.88f;
+    private const float AuroraLit = 0.5f;
+    private const float AuroraStrength = 0.95f;
 
     /// <summary>The whole list. The two selectors each show a filtered view of it.</summary>
     public static readonly BarStyle[] All =
@@ -162,16 +156,18 @@ internal static class BarStyles
         // the right colour and the wrong texture beats a bar that is not there.
         new("Flat", BarStyleUse.Both),
 
+        // A calm fall from light to shade, a run from left to right like the game's own gauges,
+        // an edge with a bright and a dark half like its health bar, and round metal.
         new("Smooth", "bars/smooth.png", BarStyleUse.Both),
         new("Gradient", "bars/gradient.png", BarStyleUse.Bar),
-        new("Bevel", "bars/bevel.png", BarStyleUse.Bar),
-        new("Sheen", "bars/sheen.png", BarStyleUse.Bar),
+        new("Bevel", "bars/bevel.png", "bars/bevel-l.png", EdgeLit, EdgeStrength, BarStyleUse.Bar),
+        new("Sheen", "bars/sheen.png", "bars/sheen-l.png", EdgeLit, EdgeStrength, BarStyleUse.Bar),
 
-        // The glow family: one quiet base, four light layers over it.
-        new("Glow", "bars/body.png", "bars/lit-core.png", GlowLit, GlowStrength, BarStyleUse.Bar),
-        new("Glow top", "bars/body.png", "bars/lit-top.png", GlowLit, GlowStrength, BarStyleUse.Bar),
-        new("Glow bottom", "bars/body.png", "bars/lit-bottom.png", GlowLit, GlowStrength, BarStyleUse.Bar),
-        new("Aurora", "bars/body.png", "bars/aurora.png", AuroraLit, AuroraStrength, BarStyleUse.Bar),
+        // The glow family: the light sits in the middle, on one side, or drifts in curtains.
+        new("Glow", "bars/glow.png", "bars/glow-l.png", GlowLit, GlowStrength, BarStyleUse.Bar),
+        new("Glow top", "bars/top.png", "bars/top-l.png", GlowLit, GlowSideStrength, BarStyleUse.Bar),
+        new("Glow bottom", "bars/bottom.png", "bars/bottom-l.png", GlowLit, GlowSideStrength, BarStyleUse.Bar),
+        new("Aurora", "bars/aurora.png", "bars/aurora-l.png", AuroraLit, AuroraStrength, BarStyleUse.Bar),
 
         // Patterns, for the shield only. A diagonal across a whole health bar is noise; across
         // the short stretch a shield covers it is the thing that says "this is laid on top".

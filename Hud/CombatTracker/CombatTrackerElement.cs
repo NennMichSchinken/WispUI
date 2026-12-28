@@ -122,9 +122,30 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     /// <summary>One id per line of each menu, built once.</summary>
     private static readonly string[] MetricIds = BuildIds("##wisp-meter-m", CombatMetrics.All.Length);
     private static readonly string[] FightIds = BuildIds("##wisp-meter-f", IinactClient.MaxHistory + 2);
+    private static readonly string[] BarIds = BuildIds("##wisp-meter-b", MaxRows);
+    private const string IdOpenDetails = "##wisp-meter-details-open";
+
+    /// <summary>How often pets are matched to their owners while a fight runs.</summary>
+    private static readonly TimeSpan OwnersEvery = TimeSpan.FromSeconds(1);
 
     private readonly Configuration m_config;
     private readonly IinactClient m_client = new();
+    private readonly DetailWindow m_details;
+
+    // The bar opened in place: whose it is (IINACT's name), and what it says.
+    private readonly DetailData m_expanded = new();
+    private string? m_expandedKey;
+    private CombatEvent? m_expandedFrom;
+    private bool m_expandedHeal;
+    private bool m_expandedShort;
+    private string? m_expandedBuiltKey;
+    private DateTime m_nextOwners = DateTime.MinValue;
+
+    /// <summary>The local player's name, kept from the last rebuild: IINACT says "YOU", the log lines say the name.</summary>
+    private string? m_you;
+
+    /// <summary>The finished fights, for Overall. A field, so asking for them every frame builds no delegate.</summary>
+    private readonly Func<List<CombatEvent>> m_pastFights;
 
     // The rows on show, and the ones before them — kept so a bar that is still there after an
     // update can carry on sliding from where it was rather than jumping back to its start.
@@ -145,17 +166,35 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     /// <summary>The earlier fights, as the list shows them. Built when the list is opened.</summary>
     private readonly List<string> m_fightLabels = new();
 
+    /// <summary>
+    /// The fights behind those lines. A click takes the fight from here and not from the
+    /// history, where one may have ended and moved every place by one since the list opened.
+    /// </summary>
+    private readonly List<CombatEvent> m_fights = new();
+
     private CombatEvent? m_testEvent;
     private int m_view = ViewCurrent;
+
+    /// <summary>The finished fight picked from the list. Its place moves up as old ones drop out.</summary>
+    private CombatEvent? m_viewed;
 
     private DateTime m_nextConnect = DateTime.MinValue;
     private DateTime m_nextStatus = DateTime.MinValue;
     private int m_failedConnects;
+
+    /// <summary>Whether IINACT answered the last time it was asked.</summary>
+    private bool m_answered;
     private DateTime m_endAt = DateTime.MaxValue;
     private bool m_wasInDuty;
     private bool m_wasInCombat;
 
     // Where the meter was drawn this frame, for edit mode.
+    /// <summary>How far the meter stands from its saved place in this frame; see <see cref="ScreenCare"/>.</summary>
+    private Vector2 m_wander;
+    private readonly ScreenCare m_care = new();
+    private bool m_pointedAt;
+    private bool m_moving;
+
     private Vector2 m_min;
     private Vector2 m_max;
 
@@ -168,6 +207,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     public CombatTrackerElement(Configuration config)
     {
         m_config = config;
+        m_details = new DetailWindow(config);
+        m_pastFights = m_client.SnapshotPast;
     }
 
     /// <summary>The meter's gear button: open the suite on this module's page.</summary>
@@ -185,6 +226,19 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
     /// <summary>Where IINACT stands, as of the last look. Kept current by <see cref="RefreshStatus"/>.</summary>
     public IinactState Iinact { get; private set; } = IinactState.Unknown;
+
+    /// <summary>Opens IINACT's own settings window, for the one thing the player sets there.</summary>
+    public void OpenIinactSettings()
+    {
+        foreach (IExposedPlugin plugin in Services.PluginInterface.InstalledPlugins)
+        {
+            if (plugin.IsLoaded && plugin.HasConfigUi && string.Equals(plugin.InternalName, IinactName, StringComparison.OrdinalIgnoreCase))
+            {
+                plugin.OpenConfigUi();
+                return;
+            }
+        }
+    }
 
     /// <summary>
     /// Looks at IINACT: installed, started, answering (§5.1a — the list of installed plugins,
@@ -226,26 +280,49 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             // Gone or stopped: whatever line we had to it is gone with it.
             m_client.Forget();
             m_failedConnects = 0;
+            m_answered = false;
             this.Iinact = installed ? IinactState.NotRunning : IinactState.Missing;
             return;
         }
 
-        if (!m_client.Connected && now >= m_nextConnect)
+        // 🔴 Subscribed only while the tracker is on. The settings window asks too, for the
+        // state it shows, and that alone used to open the line — after which every line of
+        // every fight was read until the plugin went away. Switched off, it is only asked
+        // whether it answers.
+        if (!(this.Enabled && m_client.Connected) && now >= m_nextConnect)
         {
             m_nextConnect = now + ConnectEvery;
-            m_client.Connect();
 
-            if (!m_client.Connected)
+            if (this.Enabled)
             {
-                m_failedConnects++;
+                m_client.Connect();
+                m_answered = m_client.Connected;
             }
+            else
+            {
+                m_answered = IinactClient.Answers();
+            }
+
+            m_failedConnects = m_answered ? 0 : m_failedConnects + 1;
         }
 
         // A plugin that has just started takes a moment to open its line. Only after a few
         // tries in a row is it not answering rather than still starting.
-        this.Iinact = m_client.Connected ? IinactState.Running
+        this.Iinact = (this.Enabled ? m_client.Connected : m_answered) ? IinactState.Running
             : m_failedConnects >= NotAnsweringAfter ? IinactState.NotAnswering
             : IinactState.Starting;
+    }
+
+    /// <summary>
+    /// Lets go of IINACT while the tracker is off. On the plugin's tick rather than in
+    /// <see cref="Tick"/>, which an element that is off never gets.
+    /// </summary>
+    public void SettleLine()
+    {
+        if (!this.Enabled)
+        {
+            m_client.Disconnect();
+        }
     }
 
     public override string Name => Strings.NavCombatTracker;
@@ -263,7 +340,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 return false;
             }
 
-            if (EditMode.IsActive || this.TestMode || !m_config.CombatTracker.OnlyInCombat)
+            if (EditMode.IsActive || this.TestMode || !m_config.CombatTracker.OnlyInCombat || m_details.Visible)
             {
                 return true;
             }
@@ -299,9 +376,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         // Entering a duty, never leaving one. Read as a change of state on every tick, so
         // the flags settling a moment after the zone change is simply the tick they change on.
-        bool inDuty = Services.Condition[ConditionFlag.BoundByDuty]
-            || Services.Condition[ConditionFlag.BoundByDuty56]
-            || Services.Condition[ConditionFlag.BoundByDuty95];
+        bool inDuty = InDuty();
 
         if (cfg.AutoResetInDuty && inDuty && !m_wasInDuty)
         {
@@ -309,6 +384,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         m_wasInDuty = inDuty;
+
+        m_client.Log.Pvp = Services.ClientState.IsPvP;
 
         bool inCombat = Services.Condition[ConditionFlag.InCombat];
 
@@ -328,6 +405,48 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         m_wasInCombat = inCombat;
+
+        if (now >= m_nextOwners)
+        {
+            m_nextOwners = now + OwnersEvery;
+            this.ResolveOwners();
+        }
+    }
+
+    /// <summary>
+    /// Ties the pets of the fight in progress to their owners, by asking the game whose they
+    /// are. The log line names only the pet, and the line that would name the owner did not
+    /// come in a live dump (2026-10-29). On the tick, because the game's objects are read on
+    /// the game's thread; once a second, because a pet is asked only until it is known.
+    /// </summary>
+    private void ResolveOwners()
+    {
+        CombatLog log = m_client.Log;
+
+        lock (log.Sync)
+        {
+            FightLog? open = log.Open;
+
+            if (open is null)
+            {
+                return;
+            }
+
+            foreach (ActorLog actor in open.Actors.Values)
+            {
+                if (!actor.IsNpc || log.Owners.ContainsKey(actor.Id))
+                {
+                    continue;
+                }
+
+                uint owner = NativeUi.OwnerOf(actor.Id);
+
+                if (CombatLog.IsPlayer(owner))
+                {
+                    log.Owners[actor.Id] = owner;
+                }
+            }
+        }
     }
 
     /// <summary>Starts over: every fight is dropped, and the meter goes back to the current one.</summary>
@@ -339,15 +458,20 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         m_client.ClearData();
+        m_fightLabels.Clear();
+        m_fights.Clear();
         m_view = ViewCurrent;
         m_count = 0;
         m_builtFrom = null;
+        m_expandedKey = null;
+        m_details.Close();
     }
 
     public override void Collect()
     {
         Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
         CombatEvent? shown = this.Shown();
+        this.CollectDetails(shown);
 
         if (ReferenceEquals(shown, m_builtFrom)
             && cfg.Metric == m_builtMetric
@@ -366,12 +490,48 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         m_builtTest = this.TestMode;
     }
 
+    /// <summary>
+    /// The opened bar and the details window, rebuilt only when the fight data, the player or
+    /// the reading changed — about once a second in a pull, not per frame.
+    /// </summary>
+    private void CollectDetails(CombatEvent? shown)
+    {
+        if (shown is null)
+        {
+            return;
+        }
+
+        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
+        bool heal = IsHealing((CombatMetric)cfg.Metric);
+        Func<List<CombatEvent>>? parts = m_view == ViewOverall && !this.TestMode ? m_pastFights : null;
+
+        if (m_expandedKey is not null
+            && (!ReferenceEquals(shown, m_expandedFrom)
+                || !string.Equals(m_expandedKey, m_expandedBuiltKey, StringComparison.Ordinal)
+                || heal != m_expandedHeal
+                || cfg.ShortNumbers != m_expandedShort))
+        {
+            m_expanded.Build(shown, parts?.Invoke(), m_expandedKey, m_you, heal, cfg.ShortNumbers, m_client.Log);
+            m_expandedFrom = shown;
+            m_expandedBuiltKey = m_expandedKey;
+            m_expandedHeal = heal;
+            m_expandedShort = cfg.ShortNumbers;
+        }
+
+        m_details.Collect(shown, parts, m_you, m_client.Log);
+    }
+
+    /// <summary>Healing readings open the healing side of the details, everything else the damage side.</summary>
+    private static bool IsHealing(CombatMetric metric) => metric is CombatMetric.HealingDone or CombatMetric.HealingTaken;
+
     public override void Draw(ImDrawListPtr background)
     {
         Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
         Vector2 pos = new(Tokens.WorldPx(cfg.PositionX), Tokens.WorldPx(cfg.PositionY));
         Vector2 size = new(Tokens.WorldPx(cfg.Width), Tokens.WorldPx(cfg.Height));
+        Vector2 home = pos;
 
+        this.CareForScreen(ref pos, size);
         m_min = pos;
         m_max = pos + size;
 
@@ -393,6 +553,64 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         ImGui.End();
         ImGui.PopStyleVar(3);
+
+        m_details.Draw(home, size);
+    }
+
+    /// <summary>In a dungeon, a raid, a PvP match or anything else one enters as a duty.</summary>
+    private static bool InDuty() => Services.Condition[ConditionFlag.BoundByDuty]
+        || Services.Condition[ConditionFlag.BoundByDuty56]
+        || Services.Condition[ConditionFlag.BoundByDuty95];
+
+    /// <summary>
+    /// Works out how bright the meter is in this frame and where it stands. Awake while there
+    /// is something to look at or to do; dead counts, because the fight goes on without you.
+    /// So does all of a duty: a meter that darkens between two pulls only to come back is
+    /// movement nobody asked for (Florian, 2026-12-28).
+    /// Standing at its saved place while anything arranges it, or the drag would save the
+    /// wander along with the place.
+    /// </summary>
+    private void CareForScreen(ref Vector2 pos, Vector2 size)
+    {
+        bool enabled = m_config.CombatTracker.OledCare;
+        bool arranging = EditMode.IsActive || m_moving || m_resizeAxis != 0;
+        bool awake = arranging
+            || m_pointedAt
+            || this.TestMode
+            || InDuty()
+            || Services.Condition[ConditionFlag.InCombat]
+            || Services.Condition[ConditionFlag.Unconscious];
+
+        ImGuiIOPtr io = ImGui.GetIO();
+        m_care.Advance(enabled, awake, io.DeltaTime);
+        m_pointedAt = false;
+
+        // Held where it is while a hand is on it; only Edit Mode puts it back.
+        if (!enabled || EditMode.IsActive)
+        {
+            m_wander = Vector2.Zero;
+            return;
+        }
+
+        if (!arranging)
+        {
+            m_wander = ScreenCare.Wander(Environment.TickCount64);
+
+            // Never over the edge of the screen it stands on.
+            Vector2 room = io.DisplaySize - size;
+
+            if (pos.X >= 0f && pos.X <= room.X)
+            {
+                m_wander.X = Math.Clamp(pos.X + m_wander.X, 0f, room.X) - pos.X;
+            }
+
+            if (pos.Y >= 0f && pos.Y <= room.Y)
+            {
+                m_wander.Y = Math.Clamp(pos.Y + m_wander.Y, 0f, room.Y) - pos.Y;
+            }
+        }
+
+        pos += m_wander;
     }
 
     public void Dispose() => m_client.Dispose();
@@ -413,13 +631,12 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 | ImGuiHoveredFlags.AllowWhenBlockedByPopup))
         {
             NativeUi.KeepGameCursor();
+            m_pointedAt = true;
         }
 
-        float radius = Tokens.Metric.MeterRadius;
-        dl.AddRectFilled(pos, max, Tokens.Col.Faded(Tokens.Col.Panel, surface), radius, ImDrawFlags.RoundCornersAll);
-
         float titleBottom = pos.Y + Tokens.WorldPx(cfg.TitleHeight);
-        this.DrawTitle(dl, pos, max.X, titleBottom, surface);
+        DrawSurface(dl, pos, size, titleBottom, surface, cfg.ShowRim);
+        this.DrawTitle(dl, pos, max.X, titleBottom);
 
         float pad = Tokens.Metric.MeterPad;
         Vector2 cardMin = new(pos.X + pad, titleBottom + pad);
@@ -435,29 +652,43 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             this.DrawBars(new Vector2(cardMin.X + inset, cardMin.Y + inset), new Vector2(cardMax.X - inset, cardMax.Y - inset));
         }
 
-        if (cfg.ShowRim)
-        {
-            ConfigWindow.DrawWindowEdge(dl, pos, size, Tokens.WorldLine(1f), radius);
-        }
-
         this.DrawCorner(dl, pos, max);
+        m_care.Darken(dl);
         this.DrawPopups();
     }
 
-    private void DrawTitle(ImDrawListPtr dl, Vector2 pos, float right, float bottom, float surface)
+    /// <summary>
+    /// The surface of a meter window, its lit title bar and the game's edge round both. Drawn
+    /// before anything that stands on it, because the edge reaches a few pixels in. The
+    /// details window wears the same one.
+    /// </summary>
+    internal static void DrawSurface(ImDrawListPtr dl, Vector2 pos, Vector2 size, float titleBottom, float opacity, bool rim)
     {
-        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
-        float radius = Tokens.Metric.MeterRadius;
+        float radius = rim ? Tokens.Metric.MeterRimRadius : Tokens.Metric.MeterRadius;
+        float inset = rim ? Tokens.Metric.MeterRimInset : 0f;
+        Vector2 min = pos + new Vector2(inset, inset);
+        Vector2 max = pos + size - new Vector2(inset, inset);
 
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Panel, opacity), radius, ImDrawFlags.RoundCornersAll);
         Chrome.VerticalFill(
             dl,
-            pos,
-            new Vector2(right, bottom),
-            Tokens.Col.Faded(Tokens.Col.TitleBarTop, surface),
-            Tokens.Col.Faded(Tokens.Col.TitleBar, surface),
+            min,
+            new Vector2(max.X, titleBottom),
+            Tokens.Col.Faded(Tokens.Col.TitleBarTop, opacity),
+            Tokens.Col.Faded(Tokens.Col.TitleBar, opacity),
             radius,
             ImDrawFlags.RoundCornersTop,
             Tokens.Metric.MeterTitleFade);
+
+        if (rim)
+        {
+            WindowArt.Rim(dl, pos, size);
+        }
+    }
+
+    private void DrawTitle(ImDrawListPtr dl, Vector2 pos, float right, float bottom)
+    {
+        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
 
         float line = Tokens.WorldLine(1f);
         float pad = Tokens.Metric.MeterPad;
@@ -473,26 +704,26 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         float iconY = MathF.Round(pos.Y + ((titleHeight - icon) * 0.5f));
         float x = right - pad - icon;
 
-        if (IconButton(IdSettings, LineIcons.Settings, x, iconY, icon, Strings.MeterSettingsTooltip))
+        if (IconButton(IdSettings, GameArt.IconSettings, x, iconY, icon, Strings.MeterSettingsTooltip))
         {
             this.SettingsRequested?.Invoke();
         }
 
         x -= icon + gap;
-        if (IconButton(IdMetric, LineIcons.ArrowRightLeft, x, iconY, icon, Strings.MeterMetricTooltip))
+        if (IconButton(IdMetric, GameArt.IconSwap, x, iconY, icon, Strings.MeterMetricTooltip))
         {
             ImGui.OpenPopup(PopupMetric);
         }
 
         x -= icon + gap;
-        if (IconButton(IdFights, LineIcons.List, x, iconY, icon, Strings.MeterFightsTooltip))
+        if (IconButton(IdFights, GameArt.IconList, x, iconY, icon, Strings.MeterFightsTooltip))
         {
             this.BuildFightLabels();
             ImGui.OpenPopup(PopupFights);
         }
 
         x -= icon + gap;
-        if (IconButton(IdReset, LineIcons.RotateCcw, x, iconY, icon, Strings.MeterResetTooltip))
+        if (IconButton(IdReset, GameArt.IconReset, x, iconY, icon, Strings.MeterResetTooltip))
         {
             if (cfg.ConfirmReset)
             {
@@ -519,6 +750,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         // The title bar is also the handle, except over the buttons and while locked. Edit
         // mode has its own handle over the whole meter and does not need this one.
+        m_moving = false;
+
         if (cfg.Locked || EditMode.IsActive || buttonsLeft <= pos.X)
         {
             return;
@@ -536,7 +769,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         if (ImGui.IsItemActive())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
-            this.MoveTo(mouse - m_grab);
+            m_moving = true;
+            this.MoveTo(mouse - m_grab - m_wander);
         }
     }
 
@@ -564,26 +798,190 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             else
             {
                 float barHeight = Tokens.WorldPx(cfg.BarHeight);
-                float pitch = barHeight + Tokens.WorldPx(cfg.BarSpacing);
+                float spacing = Tokens.WorldPx(cfg.BarSpacing);
                 float delta = ImGui.GetIO().DeltaTime;
+                float top = origin.Y;
+                bool editing = EditMode.IsActive;
 
                 for (int i = 0; i < m_count; i++)
                 {
-                    float top = origin.Y + (i * pitch);
+                    ref MeterRow row = ref m_rows[i];
+                    Vector2 barMin = new(origin.X, top);
+                    Vector2 barMax = new(origin.X + area.X, top + barHeight);
 
                     // Only what is inside the card is drawn; the rest is still counted so the
                     // list scrolls to the right length.
                     if (top + barHeight >= min.Y && top <= max.Y)
                     {
-                        this.DrawBar(dl, ref m_rows[i], new Vector2(origin.X, top), new Vector2(origin.X + area.X, top + barHeight), delta);
+                        this.DrawBar(dl, ref row, barMin, barMax, delta);
+
+                        // A click opens this player's top skills under the bar — or, with the
+                        // details window open, shows them there. Never in edit mode, which
+                        // has the mouse for moving, and not for a line without a job.
+                        if (!editing && row.JobId != 0)
+                        {
+                            ImGui.SetCursorScreenPos(barMin);
+                            ImGui.InvisibleButton(BarIds[i], barMax - barMin);
+                            bool hovered = ImGui.IsItemHovered();
+                            Chrome.ShowHand(hovered);
+
+                            if (ImGui.IsItemClicked())
+                            {
+                                this.ClickBar(row.Key);
+                            }
+                        }
+                    }
+
+                    top += barHeight + spacing;
+
+                    // Only once its numbers are built: the frame of the click still holds the
+                    // last bar's, and showing those under this one would be a flash of the wrong player.
+                    if (m_expandedKey is not null
+                        && string.Equals(row.Key, m_expandedKey, StringComparison.Ordinal)
+                        && string.Equals(m_expandedKey, m_expandedBuiltKey, StringComparison.Ordinal))
+                    {
+                        float panel = this.ExpandedHeight();
+
+                        if (top + panel >= min.Y && top <= max.Y)
+                        {
+                            this.DrawExpanded(dl, new Vector2(origin.X, top), area.X, row.JobId);
+                        }
+
+                        top += panel + spacing;
                     }
                 }
 
-                ImGui.Dummy(new Vector2(area.X, (m_count * pitch) - Tokens.WorldPx(cfg.BarSpacing)));
+                ImGui.SetCursorScreenPos(origin);
+                ImGui.Dummy(new Vector2(area.X, MathF.Max(0f, top - origin.Y - spacing)));
             }
         }
 
+        m_care.Darken(ImGui.GetWindowDrawList());
         ImGui.EndChild();
+    }
+
+    /// <summary>A bar was clicked: show that player in the open details, or open and close the bar in place.</summary>
+    private void ClickBar(string key)
+    {
+        if (m_details.Visible)
+        {
+            m_details.ShowPlayer(key);
+            return;
+        }
+
+        m_expandedKey = string.Equals(m_expandedKey, key, StringComparison.Ordinal) ? null : key;
+    }
+
+    private float ExpandedLine => Tokens.WorldPx(m_config.CombatTracker.TextSize) + Tokens.WorldPx(8f);
+
+    /// <summary>The rates line, the top skills (or the note that there are none), and the padding.</summary>
+    private float ExpandedHeight()
+    {
+        int lines = Math.Clamp(m_expanded.Skills.Count, 1, Tokens.Metric.DetailTopSkills);
+        return (Tokens.Metric.DetailPad * 2f) + this.ExpandedLine + Tokens.Metric.DetailSmallGap + (lines * this.ExpandedLine);
+    }
+
+    /// <summary>
+    /// Under an opened bar: the rates that matter for the reading, the biggest skills, and the
+    /// way to the details window.
+    /// </summary>
+    private void DrawExpanded(ImDrawListPtr dl, Vector2 at, float width, uint jobId)
+    {
+        Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
+        float pad = Tokens.Metric.DetailPad;
+        float smallGap = Tokens.Metric.DetailSmallGap;
+        float px = Tokens.WorldPx(cfg.TextSize);
+        float line = this.ExpandedLine;
+        Vector2 min = new(at.X + Tokens.Metric.DetailIndent, at.Y);
+        Vector2 max = new(at.X + width, at.Y + this.ExpandedHeight());
+        bool heal = m_expandedHeal;
+
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Panel, cfg.BackgroundOpacity), Tokens.Metric.MeterBarRadius);
+        dl.AddRectFilled(min, new Vector2(min.X + Tokens.WorldPx(2f), max.Y), this.BarColour(jobId));
+
+        // The rates, label and value in turn.
+        float x = min.X + pad;
+        float y = min.Y + pad;
+        float textY = MathF.Round(y + ((line - px) * 0.5f));
+        int rates = heal ? 2 : 3;
+
+        for (int i = 0; i < rates; i++)
+        {
+            string label = heal
+                ? (i == 0 ? Strings.DetailCritShort : Strings.DetailOverhealShort)
+                : (i == 0 ? Strings.DetailCritShort : i == 1 ? Strings.DetailDirectShort : Strings.DetailCritDirectShort);
+            string value = m_expanded.Tiles[i].Value ?? string.Empty;
+
+            Ink.DrawNote(dl, px, new Vector2(x, textY), Tokens.Col.InkDim, label, TextEdge.None);
+            x += Ink.MeasureNote(px, label) + smallGap;
+            Ink.DrawNote(dl, px, new Vector2(x, textY), Tokens.Col.Ink, value, TextEdge.None);
+            x += Ink.MeasureNote(px, value) + Tokens.Metric.DetailColumnGap;
+        }
+
+        // "Details", top right: opens the window for this player and closes the bar.
+        float buttonW = Ink.MeasureNote(px, Strings.DetailOpen) + (pad * 2f);
+        Vector2 buttonMin = new(max.X - pad - buttonW, y);
+        Vector2 buttonMax = buttonMin + new Vector2(buttonW, line);
+        ImGui.SetCursorScreenPos(buttonMin);
+        ImGui.InvisibleButton(IdOpenDetails, buttonMax - buttonMin);
+        bool hovered = ImGui.IsItemHovered();
+        Chrome.ShowHand(hovered);
+
+        if (ImGui.IsItemClicked() && m_expandedKey is not null)
+        {
+            m_details.Show(m_expandedKey, heal);
+            m_expandedKey = null;
+        }
+
+        // The game's button at the height of a line, its label up by the shadow's share of it.
+        GameArt.Stretched(dl, GameArt.Button, buttonMin, buttonMax);
+        float buttonTextY = textY - MathF.Round(line * ButtonShadowShare);
+        Ink.DrawNote(dl, px, new Vector2(buttonMin.X + pad, buttonTextY), hovered ? Tokens.Col.PrimaryOnArt : Tokens.Col.InkOnArt, Strings.DetailOpen, TextEdge.None);
+
+        // The biggest skills: icon and name on the left, amount and share on the right.
+        y += line + smallGap;
+
+        if (m_expanded.Skills.Count == 0)
+        {
+            string note = m_expanded.NoLog ? Strings.DetailNoLogShort : heal ? Strings.DetailNoHealing : Strings.DetailNoDamage;
+            Ink.DrawNote(dl, px, new Vector2(min.X + pad, MathF.Round(y + ((line - px) * 0.5f))), Tokens.Col.InkDim, note, TextEdge.None);
+            return;
+        }
+
+        float shareColumn = Ink.MeasureNote(px, "100.0%");
+        float icon = line - Tokens.WorldPx(4f);
+
+        for (int i = 0; i < m_expanded.Skills.Count && i < Tokens.Metric.DetailTopSkills; i++)
+        {
+            SkillLine skill = m_expanded.Skills[i];
+            float rowY = MathF.Round(y + ((line - px) * 0.5f));
+            float left = min.X + pad;
+            float right = max.X - pad;
+
+            if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(new Vector2(left, y), new Vector2(right, y + line)))
+            {
+                DetailWindow.SkillTooltip(skill);
+            }
+
+            ImTextureID tex = Icons.Handle(skill.IconId);
+            if (tex != default)
+            {
+                float iconTop = y + ((line - icon) * 0.5f);
+                dl.AddImage(tex, new Vector2(left, iconTop), new Vector2(left + icon, iconTop + icon));
+            }
+
+            Ink.DrawNote(dl, px, new Vector2(right - Ink.MeasureNote(px, skill.Share), rowY), Tokens.Col.InkDim, skill.Share, TextEdge.None);
+            float amountRight = right - shareColumn - Tokens.Metric.DetailColumnGap;
+            float amountX = amountRight - Ink.MeasureNote(px, skill.AmountText);
+            Ink.DrawNote(dl, px, new Vector2(amountX, rowY), Tokens.Col.Ink, skill.AmountText, TextEdge.None);
+
+            // The name gives way to the numbers, as on the bars.
+            dl.PushClipRect(new Vector2(left, y), new Vector2(MathF.Max(left, amountX - smallGap), y + line), true);
+            Ink.DrawNote(dl, px, new Vector2(left + icon + smallGap, rowY), Tokens.Col.Ink, skill.Name, TextEdge.None);
+            dl.PopClipRect();
+
+            y += line;
+        }
     }
 
     /// <summary>
@@ -612,7 +1010,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 _ => (Strings.MeterNotConnected, (string?)null),
             };
 
-        Ink.DrawNote(dl, size, at, body is null ? Tokens.Col.InkDim : Tokens.Col.GoldHi, title, TextEdge.None);
+        Ink.DrawNote(dl, size, at, body is null ? Tokens.Col.InkDim : Tokens.Col.InkAccent, title, TextEdge.None);
 
         if (body is not null)
         {
@@ -627,8 +1025,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         float width = max.X - min.X;
         float height = max.Y - min.Y;
 
-        // The empty part of the bar: the panel colour, a step darker than the card it sits on.
-        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.Panel, cfg.BackgroundOpacity), radius);
+        // The empty part of the bar: a step darker than the card it sits on.
+        dl.AddRectFilled(min, max, Tokens.Col.Faded(Tokens.Col.MeterTrack, cfg.BackgroundOpacity), radius);
 
         // Sliding to the new length rather than jumping, at HamMeter's rate.
         row.Shown = cfg.SmoothBars
@@ -742,7 +1140,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             Chrome.Tooltip(null, cfg.Locked ? Strings.MeterLocked : Strings.MeterUnlocked);
         }
 
-        LineIcons.Draw(dl, cfg.Locked ? LineIcons.Lock : LineIcons.LockOpen, lockMin, grip, lockHovered ? Tokens.Col.GoldHi : Tokens.Col.InkDim);
+        GameArt.Icon(dl, cfg.Locked ? GameArt.Lock : GameArt.LockOpen, lockMin, grip, lockHovered ? 0xFFFFFFFFu : Tokens.Col.IconRest);
 
         if (cfg.Locked)
         {
@@ -781,7 +1179,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         // Three short diagonals in the corner, the usual sign for "pull here".
-        uint ink = gripHovered || ImGui.IsItemActive() ? Tokens.Col.GoldHi : Tokens.Col.InkDim;
+        uint ink = gripHovered || ImGui.IsItemActive() ? Tokens.Col.InkAccent : Tokens.Col.InkDim;
         float line = Tokens.WorldLine(1f);
         Vector2 corner = gripMin + new Vector2(grip, grip);
 
@@ -867,9 +1265,11 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             // Newest first, the way anybody looks for the pull they just had.
             for (int i = m_fightLabels.Count - 1; i >= 0; i--)
             {
-                if (MenuRow(FightIds[i + 2], m_fightLabels[i], m_view == i))
+                if (MenuRow(FightIds[i + 2], m_fightLabels[i], m_view >= 0 && ReferenceEquals(m_viewed, m_fights[i])))
                 {
-                    m_view = i;
+                    // Its place now; -1, the current fight, when it has dropped out meanwhile.
+                    m_viewed = m_fights[i];
+                    m_view = m_client.IndexOfPast(m_viewed);
                     ImGui.CloseCurrentPopup();
                 }
             }
@@ -909,7 +1309,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         PopPopupStyle();
     }
 
-    /// <summary>One line of a menu: its label, a hover, and the gold of the one that is on.</summary>
+    /// <summary>One line of a menu: its label, on the same strip as every other list.</summary>
     private static bool MenuRow(string id, string label, bool selected)
     {
         float height = Chrome.RowHeight();
@@ -923,16 +1323,16 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         ImDrawListPtr dl = ImGui.GetWindowDrawList();
 
-        if (hovered)
+        if (selected || hovered)
         {
-            dl.AddRectFilled(min, min + new Vector2(width, height), Tokens.Col.RowHover, Tokens.Radius.Small);
+            Chrome.Strip(dl, min, min + new Vector2(width, height), selected);
         }
 
         Ink.Draw(
             dl,
             Ink.Role.Body,
             new Vector2(min.X + Tokens.Space.Md, Chrome.CenterY(min.Y, height, Ink.Role.Body)),
-            selected ? Tokens.Col.GoldHi : Tokens.Col.Ink,
+            selected ? Tokens.Col.StripInk : Tokens.Col.Ink,
             label);
 
         return clicked;
@@ -954,7 +1354,10 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         ImGui.PopStyleVar(4);
     }
 
-    private static bool IconButton(string id, LineIcon icon, float x, float y, float size, string tooltip)
+    /// <summary>How much of the button's picture is the shadow below its face, halved.</summary>
+    private const float ButtonShadowShare = 0.08f;
+
+    private static bool IconButton(string id, in GameArt.Part icon, float x, float y, float size, string tooltip)
     {
         Vector2 min = new(x, y);
         ImGui.SetCursorScreenPos(min);
@@ -968,7 +1371,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             Chrome.Tooltip(null, tooltip);
         }
 
-        LineIcons.Draw(ImGui.GetWindowDrawList(), icon, min, size, hovered ? Tokens.Col.GoldHi : Tokens.Col.Ink);
+        GameArt.Icon(ImGui.GetWindowDrawList(), icon, min, size, hovered ? 0xFFFFFFFFu : Tokens.Col.IconRest);
         return clicked;
     }
 
@@ -989,15 +1392,21 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         if (m_view >= 0)
         {
-            CombatEvent? past = m_client.GetPast(m_view);
-
-            if (past is not null)
+            // Followed by the fight itself, not by its place: the oldest drops out once the
+            // history is full, and every place after it moves up by one.
+            if (m_viewed is not null && !ReferenceEquals(m_client.GetPast(m_view), m_viewed))
             {
-                return past;
+                m_view = m_client.IndexOfPast(m_viewed);
+            }
+
+            if (m_viewed is not null && m_view >= 0)
+            {
+                return m_viewed;
             }
 
             // The fight the list pointed at is gone — a reset, or history running over.
             m_view = ViewCurrent;
+            m_viewed = null;
         }
 
         return m_client.Current;
@@ -1027,6 +1436,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         string? you = Services.Objects.LocalPlayer?.Name.TextValue;
+        m_you = you ?? m_you;
 
         foreach (Combatant c in shown.Combatants.Values)
         {
@@ -1063,6 +1473,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
             m_rows[at] = new MeterRow
             {
+                Key = c.Name,
                 Name = name,
                 JobId = jobId,
                 Letters = c.Job.ToUpperInvariant(),
@@ -1098,11 +1509,13 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     private void BuildFightLabels()
     {
         m_fightLabels.Clear();
+        m_fights.Clear();
         List<CombatEvent> past = m_client.SnapshotPast();
 
         for (int i = 0; i < past.Count && i < IinactClient.MaxHistory; i++)
         {
             Encounter? encounter = past[i].Encounter;
+            m_fights.Add(past[i]);
             m_fightLabels.Add((encounter?.Title ?? string.Empty) + " (" + (encounter?.Duration ?? "00:00") + ")");
         }
     }
@@ -1132,7 +1545,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             : main;
     }
 
-    private static string Number(float value, bool shortNumbers)
+    internal static string Number(float value, bool shortNumbers)
     {
         if (!shortNumbers)
         {
@@ -1193,6 +1606,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     /// <summary>One line of the meter, with everything it says already written out.</summary>
     private struct MeterRow
     {
+        /// <summary>The name IINACT gives, "YOU" for the local player: how the details find this line.</summary>
+        public string Key;
         public string Name;
         public string Rank;
         public string Letters;
