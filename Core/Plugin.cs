@@ -32,6 +32,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The slide window. Owned here because it puts a node into the game's cast bar, which must come out on the way.</summary>
     private readonly Hud.QualityOfLife.SlidecastElement m_slidecast;
     private readonly Hud.QualityOfLife.InfoBarStats m_stats;
+    private readonly PointerRing m_pointerRing = new();
+    private readonly Hud.QualityOfLife.CursorRingElement m_ring;
 
     /// <summary>The party frames. Owned here because in Legacy they lay marks into the game's party list, which must come out on the way.</summary>
     private readonly PartyFramesElement m_frames;
@@ -80,7 +82,8 @@ public sealed class Plugin : IDalamudPlugin
 
         // The ring round the mouse draws into the foreground list on its own, so its place in
         // this order does not matter; it is added last because it is the newest.
-        m_hud.Add(new Hud.QualityOfLife.CursorRingElement(m_config));
+        m_ring = new Hud.QualityOfLife.CursorRingElement(m_config, m_pointerRing);
+        m_hud.Add(m_ring);
 
         m_configWindow = new ConfigWindow(m_config, m_frames, dispel, m_meter);
         m_meter.SettingsRequested += this.OnMeterSettings;
@@ -145,6 +148,7 @@ public sealed class Plugin : IDalamudPlugin
 
         m_configWindow.ReleaseCursor();
         m_stats.Dispose();
+        m_pointerRing.Dispose();
         m_infoBar.Dispose();
         m_commands.Dispose();
         m_windows.RemoveAllWindows();
@@ -218,6 +222,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // Frame rate and ping beside the clock: looks once a second, or not at all when off.
         m_stats.Tick();
+        m_ring.SettlePointer();
 
         // Work that has to keep running while nothing is drawn, or that costs too much to do
         // per frame. Each element throttles its own.

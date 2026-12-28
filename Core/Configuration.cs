@@ -12,7 +12,7 @@ namespace WispUI.Core;
 public sealed class Configuration : IPluginConfiguration
 {
     /// <summary>Bump this whenever the stored shape changes, and add a step to <see cref="Migrate"/>.</summary>
-    public const int CurrentVersion = 24;
+    public const int CurrentVersion = 25;
 
     /// <summary>How long the configuration may sit unsaved before it is written to disk.</summary>
     private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(1.5);
@@ -42,6 +42,12 @@ public sealed class Configuration : IPluginConfiguration
     /// </para>
     /// </summary>
     public int WindowStyle { get; set; } = (int)Style.WindowStyle.Game;
+
+    /// <summary>
+    /// How strong a mark on the party list is out of the box: enough to be seen at once, and
+    /// the edge still stands out from it (Florian, 2026-12-28, from three drawn side by side).
+    /// </summary>
+    private const float DefaultMarkOpacity = 0.5f;
 
     /// <summary>
     /// Whether the preview band under the module header is open.
@@ -915,13 +921,7 @@ public sealed class Configuration : IPluginConfiguration
         /// strong where it starts, and a wash over the whole frame cannot, so the number had
         /// to stop being one number for everybody (Florian, 2026-09-18).
         /// </summary>
-        public float CleanseOpacity { get; set; } = 1f;
-
-        /// <summary>
-        /// Whether the mark runs out to the right the way the game's own list background does
-        /// (Florian, 2026-12-28), rather than standing as a closed frame.
-        /// </summary>
-        public bool CleanseFade { get; set; }
+        public float CleanseOpacity { get; set; } = DefaultMarkOpacity;
 
         // --- the raise mark: the same marking, saying the opposite thing -------------------
         // Cleanse says "you have to do something". This says "somebody already is" — which is
@@ -945,10 +945,7 @@ public sealed class Configuration : IPluginConfiguration
 
         public float RaiseThickness { get; set; } = 3f;
 
-        public float RaiseOpacity { get; set; } = 1f;
-
-        /// <summary>As <see cref="CleanseFade"/>, for this mark.</summary>
-        public bool RaiseFade { get; set; }
+        public float RaiseOpacity { get; set; } = DefaultMarkOpacity;
 
         // --- rescue: a raise on its way, and somebody who cannot be killed -------
         // Their own place on the frame rather than a slot in the icon row, because the row
@@ -1077,8 +1074,8 @@ public sealed class Configuration : IPluginConfiguration
         {
             this.BarOpacity = Bounded(this.BarOpacity, MinBarOpacity, 1f, 1f);
             this.ShieldOpacity = Bounded(this.ShieldOpacity, 0f, 1f, 0.8f);
-            this.CleanseOpacity = Bounded(this.CleanseOpacity, 0f, 1f, 0.55f);
-            this.RaiseOpacity = Bounded(this.RaiseOpacity, 0f, 1f, 0.55f);
+            this.CleanseOpacity = Bounded(this.CleanseOpacity, 0f, 1f, DefaultMarkOpacity);
+            this.RaiseOpacity = Bounded(this.RaiseOpacity, 0f, 1f, DefaultMarkOpacity);
 
             this.FrameWidth = Bounded(this.FrameWidth, MinFrameWidth, MaxFrameWidth, 170f);
             this.FrameHeight = Bounded(this.FrameHeight, MinFrameHeight, MaxFrameHeight, 38f);
@@ -1503,11 +1500,9 @@ public sealed class Configuration : IPluginConfiguration
         var shipped = new PartyFramesConfig();
         this.PartyFrames.CleanseColour = shipped.CleanseColour;
         this.PartyFrames.CleanseOpacity = shipped.CleanseOpacity;
-        this.PartyFrames.CleanseFade = shipped.CleanseFade;
         this.PartyFrames.CleanseOnlyWhenAble = shipped.CleanseOnlyWhenAble;
         this.PartyFrames.RaiseColour = shipped.RaiseColour;
         this.PartyFrames.RaiseOpacity = shipped.RaiseOpacity;
-        this.PartyFrames.RaiseFade = shipped.RaiseFade;
         this.MarkDirty();
     }
 
@@ -2119,6 +2114,25 @@ public sealed class Configuration : IPluginConfiguration
                 config.CombatTracker.TextSize = 16f;
             }
         }
+
+        // Version 25: a mark on the party list wears a frame and its fill became much stronger
+        // for the same number. Full strength was what it shipped with, so whoever still has
+        // that gets the new default; a number somebody chose stays.
+        if (config.Version < 25)
+        {
+            SoftenMarks(config.PartyFrames);
+
+            for (int i = 0; i < config.Profiles.Items.Count; i++)
+            {
+                SoftenMarks(config.Profiles.Items[i].PartyFrames);
+            }
+        }
+    }
+
+    private static void SoftenMarks(PartyFramesConfig cfg)
+    {
+        cfg.CleanseOpacity = cfg.CleanseOpacity == 1f ? DefaultMarkOpacity : cfg.CleanseOpacity;
+        cfg.RaiseOpacity = cfg.RaiseOpacity == 1f ? DefaultMarkOpacity : cfg.RaiseOpacity;
     }
 
     /// <inheritdoc cref="PartyFramesConfig.SpacingX"/>

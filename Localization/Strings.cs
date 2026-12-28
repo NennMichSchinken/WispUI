@@ -147,10 +147,6 @@ internal static class Strings
     public const string MarkOpacityTooltip =
         "How solid the mark is.";
 
-    public const string MarkFade = "Fade to the right";
-    public const string MarkFadeTooltip =
-        "The mark runs out to the right, like the background of the game's party list.";
-
     public const string CleanseColour = "Colour";
     public const string GroupRaiseMark = "Being raised";
     public const string GroupRaiseMarkHint = "A mark on the row of anyone a raise is already on its way to.";

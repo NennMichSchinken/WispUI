@@ -886,6 +886,13 @@ internal static class NativeUi
         return map is not null && map->IsPlayerMoving;
     }
 
+    /// <summary>How big the game's pointer is set to be. Changing it makes the game load new ones.</summary>
+    public static unsafe int PointerSize()
+    {
+        var pointer = FFXIVClientStructs.FFXIV.Client.System.Input.Cursor.Instance();
+        return pointer is null ? 0 : pointer->HardwareCursorSize;
+    }
+
     /// <summary>How many frames a second the game says it draws.</summary>
     public static unsafe float FrameRate()
     {
@@ -1389,8 +1396,7 @@ internal static class NativeUi
     /// Per row, in the order of <see cref="ReadPartyRows"/>: the mark's colour as ImGui packs
     /// one, its alpha the strength; zero for no mark on that row.
     /// </param>
-    /// <param name="fades">Per row: whether the mark runs out to the right, like the list's own background.</param>
-    public static unsafe void UpdatePartyMarks(nint addonAddress, ReadOnlySpan<uint> colours, ReadOnlySpan<bool> fades)
+    public static unsafe void UpdatePartyMarks(nint addonAddress, ReadOnlySpan<uint> colours)
     {
         var list = (FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList*)addonAddress;
         if (list is null)
@@ -1471,12 +1477,9 @@ internal static class NativeUi
             float width = glow->AtkResNode.Width - PartyMarkLeft - PartyMarkRightIn;
             const float height = PartyMarkBottom - PartyMarkTop;
 
-            // The edge always whole, the fill as strong as the player set it — the same two
+            // The edge always at full strength, the fill as strong as the player set it — the same two
             // rules the settings preview is drawn by.
             float strength = ((colour >> 24) & 0xFFu) * Tokens.Metric.LegacyWash;
-            uint shape = row < fades.Length && fades[row] ? 2u : 0u;
-            edge->PartId = shape;
-            mark->PartId = shape + 1u;
             PlaceMarkPiece(mark, left, top, width, height, colour, (byte)MathF.Round(strength));
             PlaceMarkPiece(edge, left, top, width, height, colour, byte.MaxValue);
         }
@@ -1520,8 +1523,7 @@ internal static class NativeUi
 
     /// <summary>
     /// The mark's own picture, in the form the game's nodes take their art: a parts list with
-    /// the edge first and the fill second, then the same two running out to the right. Null
-    /// when it could not be made, said once.
+    /// the edge first and the fill second. Null when it could not be made, said once.
     /// </summary>
     private static unsafe AtkUldPartsList* MarkArt()
     {
@@ -1544,7 +1546,7 @@ internal static class NativeUi
             }
 
             var asset = (AtkUldAsset*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldAsset));
-            var parts = (AtkUldPart*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(4, (nuint)sizeof(AtkUldPart));
+            var parts = (AtkUldPart*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(2, (nuint)sizeof(AtkUldPart));
             var list = (AtkUldPartsList*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(AtkUldPartsList));
 
             asset->Id = 1u;
@@ -1552,18 +1554,17 @@ internal static class NativeUi
             asset->AtkTexture.KernelTexture = (FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture*)texture;
             asset->AtkTexture.TextureType = TextureType.KernelTexture;
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 2; i++)
             {
-                bool fade = i >= 2;
                 parts[i].UldAsset = asset;
-                parts[i].U = (ushort)(MarkShape.Margin + ((i & 1) * (fade ? MarkShape.FadeStep : MarkShape.Step)));
-                parts[i].V = fade ? (ushort)MarkShape.FadeTop : (ushort)MarkShape.Margin;
-                parts[i].Width = fade ? (ushort)MarkShape.FadeSide : (ushort)MarkShape.Side;
-                parts[i].Height = MarkShape.Side;
+                parts[i].U = (ushort)(MarkShape.Margin + (i * MarkShape.Step));
+                parts[i].V = MarkShape.Margin;
+                parts[i].Width = MarkShape.Side;
+                parts[i].Height = MarkShape.Tall;
             }
 
             list->Id = 1u;
-            list->PartCount = 4u;
+            list->PartCount = 2u;
             list->Parts = parts;
             s_markArt = (nint)list;
         }

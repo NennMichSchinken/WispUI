@@ -30,8 +30,6 @@ internal sealed class PartyFramesScreen
     private const string IdRaiseMarkGroup = "##wisp-pf-raisemarkgroup";
     private const string IdRaiseColour = "##wisp-pf-raisecolour";
     private const string IdRaiseOpacity = "##wisp-pf-raiseopacity";
-    private const string IdCleanseFade = "##wisp-pf-cleansefade";
-    private const string IdRaiseFade = "##wisp-pf-raisefade";
     private const string IdJobGroup = "##wisp-pf-jobgroup";
     private const string IdMouseoverGroup = "##wisp-pf-mogroup";
     private const string IdMouseoverRow = "##wisp-pf-morow";
@@ -589,23 +587,6 @@ internal sealed class PartyFramesScreen
 
         rowY += Chrome.RowPitch();
         if (Chrome.OptionRow(
-                IdCleanseFade,
-                Strings.MarkFade,
-                group.ContentX,
-                rowY,
-                group.ContentWidth,
-                m_config.PartyFrames.CleanseFade,
-                Chrome.OptionControl.Tick,
-                Strings.MarkFadeTooltip,
-                true,
-                true))
-        {
-            m_config.PartyFrames.CleanseFade = !m_config.PartyFrames.CleanseFade;
-            m_config.MarkDirty();
-        }
-
-        rowY += Chrome.RowPitch();
-        if (Chrome.OptionRow(
                 IdCleanseWhenAble,
                 Strings.CleanseWhenAble,
                 group.ContentX,
@@ -689,23 +670,6 @@ internal sealed class PartyFramesScreen
         if (raiseFill.Changed)
         {
             m_config.PartyFrames.RaiseOpacity = raiseFill.Value;
-            m_config.MarkDirty();
-        }
-
-        rowY += Chrome.RowPitch();
-        if (Chrome.OptionRow(
-                IdRaiseFade,
-                Strings.MarkFade,
-                group.ContentX,
-                rowY,
-                group.ContentWidth,
-                m_config.PartyFrames.RaiseFade,
-                Chrome.OptionControl.Tick,
-                Strings.MarkFadeTooltip,
-                true,
-                true))
-        {
-            m_config.PartyFrames.RaiseFade = !m_config.PartyFrames.RaiseFade;
             m_config.MarkDirty();
         }
 

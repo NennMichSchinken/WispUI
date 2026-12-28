@@ -45,11 +45,11 @@ internal static class LegacyPreview
 
             if (raising && cfg.ShowRaiseMark)
             {
-                DrawMark(dl, min, max, cfg.RaiseColour, cfg.RaiseOpacity, cfg.RaiseFade);
+                DrawMark(dl, min, max, cfg.RaiseColour, cfg.RaiseOpacity);
             }
             else if (member.HasDispellable && cfg.ShowCleanseMark)
             {
-                DrawMark(dl, min, max, cfg.CleanseColour, cfg.CleanseOpacity, cfg.CleanseFade);
+                DrawMark(dl, min, max, cfg.CleanseColour, cfg.CleanseOpacity);
             }
 
             // The job icon, the game's own picture in the game's own framed set.
@@ -75,15 +75,9 @@ internal static class LegacyPreview
         }
     }
 
-    private static void DrawMark(ImDrawListPtr dl, Vector2 min, Vector2 max, uint colour, float strength, bool fade)
+    private static void DrawMark(ImDrawListPtr dl, Vector2 min, Vector2 max, uint colour, float strength)
     {
-        if (!fade)
-        {
-            DrawMark(dl, min, max, colour, strength);
-            return;
-        }
-
-        // The same mark in upright strips, each a little weaker than the one before. Only the
+        // It runs out to the right: the mark in upright strips, each a little weaker than the one before. Only the
         // settings window pays for it: on the list this is one picture.
         float width = max.X - min.X;
         for (int i = 0; i < Tokens.Metric.LegacyFadeStrips; i++)
@@ -95,12 +89,12 @@ internal static class LegacyPreview
                 new Vector2(MathF.Round(min.X + (width * from)), min.Y),
                 new Vector2(MathF.Round(min.X + (width * to)), max.Y),
                 true);
-            DrawMark(dl, min, max, faded, strength);
+            DrawClosed(dl, min, max, faded, strength);
             dl.PopClipRect();
         }
     }
 
-    private static void DrawMark(ImDrawListPtr dl, Vector2 min, Vector2 max, uint colour, float strength)
+    private static void DrawClosed(ImDrawListPtr dl, Vector2 min, Vector2 max, uint colour, float strength)
     {
         float radius = Tokens.Metric.LegacyMarkRadius;
         dl.AddRectFilled(min, max, Tokens.Col.Faded(colour, Tokens.Metric.LegacyWash * strength), radius);

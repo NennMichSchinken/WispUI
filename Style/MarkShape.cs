@@ -5,29 +5,22 @@ namespace WispUI.Style;
 /// <summary>
 /// The mark round a party row as a picture: its two pixel edge and the area inside, side by
 /// side, white, to be coloured where it is drawn. The game's own party list has a framed
-/// highlight as well, but its line is one soft pixel; this is the shape the settings preview
-/// draws, which is the one Florian picked (2026-12-28).
+/// highlight as well, but its line is one soft pixel. This one is firm on the left and runs out
+/// to the right like the list's own background, so it looks at home there (Florian, 2026-12-28).
 /// </summary>
 internal static class MarkShape
 {
     public const int Width = 128;
-    public const int Height = 64;
+    public const int Height = 32;
 
-    /// <summary>One shape's side, how far the first sits from the corner, and from the first to the second.</summary>
-    public const int Side = 24;
+    /// <summary>One shape's size, how far the first sits from the corner, and from the first to the second.</summary>
+    public const int Side = 48;
+    public const int Tall = 24;
     public const int Margin = 4;
-    public const int Step = 32;
+    public const int Step = 56;
 
     /// <summary>The part of a side that keeps its size when the shape is stretched.</summary>
     public const int Corner = 8;
-
-    /// <summary>
-    /// The same two shapes once more, running out to the right: how wide they are in the
-    /// picture and how far down they sit.
-    /// </summary>
-    public const int FadeSide = 48;
-    public const int FadeStep = 56;
-    public const int FadeTop = 36;
 
     /// <summary>How wide a row's mark is drawn, which decides where on it a stretched pixel ends up.</summary>
     private const float DrawnWidth = 349f;
@@ -49,32 +42,24 @@ internal static class MarkShape
     {
         byte[] pixels = new byte[Width * Height * 4];
 
-        for (int y = 0; y < Side; y++)
+        for (int y = 0; y < Tall; y++)
         {
             for (int x = 0; x < Side; x++)
-            {
-                float outer = Cover(x, y, 0f);
-                float inner = Cover(x, y, Edge);
-                Put(pixels, Margin + x, Margin + y, outer - inner);
-                Put(pixels, Margin + Step + x, Margin + y, inner);
-            }
-
-            for (int x = 0; x < FadeSide; x++)
             {
                 // The middle is stretched, the two ends are not. The shape itself is the same
                 // all along the middle, so any of its columns will do there.
                 bool left = x < Corner;
-                bool right = x >= FadeSide - Corner;
-                int column = left ? x : right ? x - (FadeSide - Side) : Side / 2;
+                bool right = x >= Side - Corner;
+                int column = left ? x : right ? x - (Side - Tall) : Tall / 2;
                 float drawn = left ? x + 0.5f
-                    : right ? DrawnWidth - FadeSide + x + 0.5f
-                    : Corner + ((x + 0.5f - Corner) / (FadeSide - (2f * Corner)) * (DrawnWidth - (2f * Corner)));
+                    : right ? DrawnWidth - Side + x + 0.5f
+                    : Corner + ((x + 0.5f - Corner) / (Side - (2f * Corner)) * (DrawnWidth - (2f * Corner)));
 
                 float fade = Fade(drawn / DrawnWidth);
                 float outer = Cover(column, y, 0f);
                 float inner = Cover(column, y, Edge);
-                Put(pixels, Margin + x, FadeTop + y, (outer - inner) * fade);
-                Put(pixels, Margin + FadeStep + x, FadeTop + y, inner * fade);
+                Put(pixels, Margin + x, Margin + y, (outer - inner) * fade);
+                Put(pixels, Margin + Step + x, Margin + y, inner * fade);
             }
         }
 
@@ -101,10 +86,10 @@ internal static class MarkShape
     /// <summary>How much of a pixel lies inside the rounded square drawn this far in.</summary>
     private static float Cover(int x, int y, float inset)
     {
-        float half = (Side * 0.5f) - inset;
+        float half = (Tall * 0.5f) - inset;
         float radius = Radius - inset;
-        float dx = MathF.Max(0f, MathF.Abs(x + 0.5f - (Side * 0.5f)) - (half - radius));
-        float dy = MathF.Max(0f, MathF.Abs(y + 0.5f - (Side * 0.5f)) - (half - radius));
+        float dx = MathF.Max(0f, MathF.Abs(x + 0.5f - (Tall * 0.5f)) - (half - radius));
+        float dy = MathF.Max(0f, MathF.Abs(y + 0.5f - (Tall * 0.5f)) - (half - radius));
 
         return Math.Clamp(radius - MathF.Sqrt((dx * dx) + (dy * dy)) + 0.5f, 0f, 1f);
     }
