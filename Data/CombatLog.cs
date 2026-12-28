@@ -501,6 +501,12 @@ internal sealed class CombatLog
             actor = new ActorLog { Id = hit.Source, Name = hit.SourceName ?? string.Empty };
             fight.Actors[hit.Source] = actor;
         }
+        else if (actor.Name.Length == 0 && hit.SourceName is { Length: > 0 } name)
+        {
+            // Now and then a line leaves the name out. When that was somebody's first, they
+            // stayed nameless and their details empty for the whole fight (2026-12-28).
+            actor.Name = name;
+        }
 
         if (!actor.Skills.TryGetValue(hit.Key, out SkillTotals? skill))
         {
