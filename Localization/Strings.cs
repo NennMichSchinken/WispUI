@@ -369,6 +369,8 @@ internal static class Strings
     public const string GroupMeterLookHint = "How the meter sits on the screen.";
     public const string MeterRim = "Gold rim";
     public const string MeterBackground = "Background opacity";
+    public const string MeterOledCare = "OLED care";
+    public const string MeterOledCareTooltip = "Against burn-in. Out of combat the meter slowly darkens, and wakes when you fight or point at it. It also moves by one pixel a minute.";
     public const string MeterLockedRow = "Locked";
     public const string MeterLockedTooltip = "A locked meter cannot be moved or resized with the mouse. Edit Mode still moves it.";
     public const string MeterTestMode = "Show test data";

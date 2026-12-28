@@ -189,6 +189,12 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
     private bool m_wasInCombat;
 
     // Where the meter was drawn this frame, for edit mode.
+    /// <summary>How far the meter stands from its saved place in this frame; see <see cref="ScreenCare"/>.</summary>
+    private Vector2 m_wander;
+    private readonly ScreenCare m_care = new();
+    private bool m_pointedAt;
+    private bool m_moving;
+
     private Vector2 m_min;
     private Vector2 m_max;
 
@@ -512,7 +518,9 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         Configuration.CombatTrackerConfig cfg = m_config.CombatTracker;
         Vector2 pos = new(Tokens.WorldPx(cfg.PositionX), Tokens.WorldPx(cfg.PositionY));
         Vector2 size = new(Tokens.WorldPx(cfg.Width), Tokens.WorldPx(cfg.Height));
+        Vector2 home = pos;
 
+        this.CareForScreen(ref pos, size);
         m_min = pos;
         m_max = pos + size;
 
@@ -535,7 +543,55 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         ImGui.End();
         ImGui.PopStyleVar(3);
 
-        m_details.Draw(pos, size);
+        m_details.Draw(home, size);
+    }
+
+    /// <summary>
+    /// Works out how bright the meter is in this frame and where it stands. Awake while there
+    /// is something to look at or to do; dead counts, because the fight goes on without you.
+    /// Standing at its saved place while anything arranges it, or the drag would save the
+    /// wander along with the place.
+    /// </summary>
+    private void CareForScreen(ref Vector2 pos, Vector2 size)
+    {
+        bool enabled = m_config.CombatTracker.OledCare;
+        bool arranging = EditMode.IsActive || m_moving || m_resizeAxis != 0;
+        bool awake = arranging
+            || m_pointedAt
+            || this.TestMode
+            || Services.Condition[ConditionFlag.InCombat]
+            || Services.Condition[ConditionFlag.Unconscious];
+
+        ImGuiIOPtr io = ImGui.GetIO();
+        m_care.Advance(enabled, awake, io.DeltaTime);
+        m_pointedAt = false;
+
+        // Held where it is while a hand is on it; only Edit Mode puts it back.
+        if (!enabled || EditMode.IsActive)
+        {
+            m_wander = Vector2.Zero;
+            return;
+        }
+
+        if (!arranging)
+        {
+            m_wander = ScreenCare.Wander(Environment.TickCount64);
+
+            // Never over the edge of the screen it stands on.
+            Vector2 room = io.DisplaySize - size;
+
+            if (pos.X >= 0f && pos.X <= room.X)
+            {
+                m_wander.X = Math.Clamp(pos.X + m_wander.X, 0f, room.X) - pos.X;
+            }
+
+            if (pos.Y >= 0f && pos.Y <= room.Y)
+            {
+                m_wander.Y = Math.Clamp(pos.Y + m_wander.Y, 0f, room.Y) - pos.Y;
+            }
+        }
+
+        pos += m_wander;
     }
 
     public void Dispose() => m_client.Dispose();
@@ -556,6 +612,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
                 | ImGuiHoveredFlags.AllowWhenBlockedByPopup))
         {
             NativeUi.KeepGameCursor();
+            m_pointedAt = true;
         }
 
         float titleBottom = pos.Y + Tokens.WorldPx(cfg.TitleHeight);
@@ -577,6 +634,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         }
 
         this.DrawCorner(dl, pos, max);
+        m_care.Darken(dl);
         this.DrawPopups();
     }
 
@@ -673,6 +731,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
 
         // The title bar is also the handle, except over the buttons and while locked. Edit
         // mode has its own handle over the whole meter and does not need this one.
+        m_moving = false;
+
         if (cfg.Locked || EditMode.IsActive || buttonsLeft <= pos.X)
         {
             return;
@@ -690,7 +750,8 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
         if (ImGui.IsItemActive())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
-            this.MoveTo(mouse - m_grab);
+            m_moving = true;
+            this.MoveTo(mouse - m_grab - m_wander);
         }
     }
 
@@ -776,6 +837,7 @@ internal sealed class CombatTrackerElement : HudElement, IDisposable
             }
         }
 
+        m_care.Darken(ImGui.GetWindowDrawList());
         ImGui.EndChild();
     }
 

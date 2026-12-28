@@ -48,6 +48,7 @@ internal sealed class CombatTrackerScreen
     private const string IdBarSpacing = "##wisp-ct-barspacing";
     private const string IdRim = "##wisp-ct-rim";
     private const string IdBackground = "##wisp-ct-background";
+    private const string IdOledCare = "##wisp-ct-oled";
     private const string IdLocked = "##wisp-ct-locked";
     private const string IdTest = "##wisp-ct-test";
     private const string IdTitleHeight = "##wisp-ct-titleheight";
@@ -409,6 +410,12 @@ internal sealed class CombatTrackerScreen
         {
             cfg.BackgroundOpacity = background.Value;
             m_config.MarkDirty();
+        }
+
+        rowY += pitch;
+        if (this.Tick(IdOledCare, Strings.MeterOledCare, group, rowY, cfg.OledCare, Strings.MeterOledCareTooltip, true))
+        {
+            cfg.OledCare = !cfg.OledCare;
         }
 
         rowY += pitch;

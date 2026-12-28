@@ -1244,6 +1244,12 @@ public sealed class Configuration : IPluginConfiguration
 
         public bool OnlyInCombat { get; set; }
 
+        /// <summary>
+        /// Darkens the meter out of combat and lets it wander by a pixel a minute, against
+        /// burn-in. One switch with fixed values, off as shipped: only an OLED screen needs it.
+        /// </summary>
+        public bool OledCare { get; set; }
+
         public bool AutoResetInDuty { get; set; } = true;
 
         public bool ConfirmReset { get; set; } = true;
@@ -1539,6 +1545,7 @@ public sealed class Configuration : IPluginConfiguration
         cfg.TitleTextSize = shipped.TitleTextSize;
         cfg.ShowRim = shipped.ShowRim;
         cfg.BackgroundOpacity = shipped.BackgroundOpacity;
+        cfg.OledCare = shipped.OledCare;
         cfg.Locked = shipped.Locked;
         this.MarkDirty();
     }
