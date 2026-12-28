@@ -79,7 +79,7 @@ internal static class Strings
 
     // --- lettering ----------------------------------------------------------
     public const string GroupLettering = "Lettering";
-    public const string GroupLetteringHint = "The face of the numbers on the meter and on Quick Dispel, and what carries them over the world.";
+    public const string GroupLetteringHint = "For the names and numbers on the meter and on Quick Dispel.";
     public const string TextFont = "Font";
     public const string TextFontTooltip = "The game's own faces, two that ship with WispUI, and any .ttf you put in the plugin's Fonts folder.";
     public const string TextWeight = "Weight";
@@ -244,7 +244,7 @@ internal static class Strings
     public const string DispelPartyNumber = "Party number";
     public const string DispelPartyNumberTooltip = "Writes each member's place in the party in their square while nothing is on them.";
     public const string GroupDispelShown = "When it shows";
-    public const string GroupDispelShownHint = "A click always casts on that member; a lit square needs it. No clicks in PvP.";
+    public const string GroupDispelShownHint = "A click casts on that member, lit or not. Off in PvP.";
     public const string DispelOnlyWhenAble = "Only on jobs that can cleanse";
     public const string DispelOnlyWhenAbleTooltip = "Hides the squares on any job without Esuna, the Warden's Paean or Exuviation.";
     public const string DispelHideWhenClear = "Hide when nobody needs one";
