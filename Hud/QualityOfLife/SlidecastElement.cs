@@ -183,7 +183,9 @@ internal sealed class SlidecastElement : HudElement, IDisposable
         }
 
         m_wasTaken = taken;
-        m_walked |= !taken && this.WalkedThrough(elapsed);
+        // Not in the last stretch: setting off a moment early on a slow line is not proof of
+        // anything, and the mark would be gone just when it should turn.
+        m_walked |= this.WalkedThrough(elapsed) && left > Tokens.Metric.SlideEarliest;
     }
 
     /// <summary>

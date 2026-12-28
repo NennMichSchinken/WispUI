@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Dalamud.Hooking;
 using WispUI.Style;
@@ -31,6 +32,9 @@ internal sealed class PointerRing : IDisposable
     private readonly nint[] m_plain = new nint[MaxShapes];
     private readonly nint[] m_ringed = new nint[MaxShapes];
     private int m_count;
+
+    /// <summary>Ours that could not be given back where we stood; the game's next call does it.</summary>
+    private readonly List<nint> m_retired = new();
 
     private Hook<SetCursorCall>? m_hook;
     private bool m_failed;
@@ -104,12 +108,11 @@ internal sealed class PointerRing : IDisposable
 
     public void Dispose()
     {
-        m_hook?.Disable();
-        m_hook?.Dispose();
-        m_hook = null;
-
         lock (m_lock)
         {
+            m_hook?.Disable();
+            m_hook?.Dispose();
+            m_hook = null;
             m_on = false;
             this.PutBack();
         }
@@ -117,17 +120,38 @@ internal sealed class PointerRing : IDisposable
 
     private nint OnSetCursor(nint pointer)
     {
-        Hook<SetCursorCall>? hook = m_hook;
-        nint before;
         lock (m_lock)
         {
+            Hook<SetCursorCall>? hook = m_hook;
+
             // Somebody who asked Windows for the pointer and hands it back means the plain one.
             pointer = this.Plain(pointer);
             m_last = pointer;
             m_thread = GetCurrentThreadId();
-            nint shown = this.Ringed(pointer);
-            before = hook is null ? SetCursor(shown) : hook.Original(shown);
-            return this.Plain(before);
+
+            // 🔴 The game called us: an exception must not leave here, or it goes down with it.
+            nint shown;
+            try
+            {
+                shown = this.Ringed(pointer);
+            }
+            catch (Exception e)
+            {
+                Services.Log.Warning(e, "The mouse ring could not be put into the pointer; it is drawn instead.");
+                m_failed = true;
+                m_on = false;
+                shown = pointer;
+            }
+
+            nint before = this.Plain(hook is null || hook.IsDisposed ? SetCursor(shown) : hook.Original(shown));
+
+            for (int i = 0; i < m_retired.Count; i++)
+            {
+                PointerArt.Release(m_retired[i]);
+            }
+
+            m_retired.Clear();
+            return before;
         }
     }
 
@@ -180,7 +204,7 @@ internal sealed class PointerRing : IDisposable
     /// <summary>
     /// The game's own pointer back on the screen, and ours given back to Windows. 🔴 One still
     /// in use must not be destroyed, and only the thread that set it can change it; from any
-    /// other they are left to Windows, which clears them away with the game.
+    /// other they wait for the game's next call, or for Windows when there is none.
     /// </summary>
     /// <returns>Whether one of ours was on the screen.</returns>
     private bool PutBack()
@@ -194,9 +218,13 @@ internal sealed class PointerRing : IDisposable
 
         for (int i = 0; i < m_count; i++)
         {
-            if (free && m_ringed[i] != 0)
+            if (m_ringed[i] != 0 && free)
             {
                 PointerArt.Release(m_ringed[i]);
+            }
+            else if (m_ringed[i] != 0)
+            {
+                m_retired.Add(m_ringed[i]);
             }
 
             m_plain[i] = 0;

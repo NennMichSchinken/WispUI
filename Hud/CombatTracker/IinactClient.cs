@@ -52,6 +52,7 @@ internal sealed class IinactClient : IDisposable
     // When the last push came in, and how long the running fight was then.
     private long m_lastPushMs;
     private double m_activeSeconds = -1d;
+    private float m_activeDamage;
     private bool m_suppressing;
     private float m_suppressRefDamage;
     private CombatEvent? m_combined;
@@ -268,7 +269,8 @@ internal sealed class IinactClient : IDisposable
                 {
                     double seconds = Num.Parse(ev.Encounter.DurationSecondsRaw);
                     seconds = seconds > 0 ? seconds : CombatEvent.ParseDuration(ev.Encounter.Duration);
-                    bool fresh = StartedSince(seconds, m_activeSeconds, now - m_lastPushMs);
+                    float damage = Num.Parse(ev.Encounter.DamageRaw);
+                    bool fresh = StartedSince(seconds, m_activeSeconds, now - m_lastPushMs, damage + 1f < m_activeDamage);
 
                     // The last fight ended and this one began between two pushes, so IINACT
                     // never said "over". What it said last is filed as the finished fight.
@@ -280,6 +282,7 @@ internal sealed class IinactClient : IDisposable
                     ev.Log = this.Log.ForActive(seconds, fresh);
                     m_sawActive = true;
                     m_activeSeconds = seconds;
+                    m_activeDamage = damage;
                 }
                 else if (!m_sawActive && ev.SameAs(m_lastCommitted))
                 {
@@ -322,10 +325,15 @@ internal sealed class IinactClient : IDisposable
     /// <summary>
     /// Whether a running fight is another one than the push before showed: shorter than that,
     /// and young enough to have started since. Shorter alone is not enough — IINACT shortens a
-    /// fight that goes on when it takes somebody out of it again.
+    /// fight that goes on when it takes somebody out of it again. After a long silence the new
+    /// one can already be as long as the old one was; then less damage gives it away.
     /// </summary>
-    internal static bool StartedSince(double seconds, double before, long sincePushMs) =>
-        seconds + 1d < before && seconds <= (sincePushMs / 1000d) + 1d;
+    internal static bool StartedSince(double seconds, double before, long sincePushMs, bool lessDamage) =>
+        seconds <= (sincePushMs / 1000d) + 1d
+        && (seconds + 1d < before || (lessDamage && before >= 0d && sincePushMs >= LongSilenceMs));
+
+    /// <summary>IINACT reports every second; this much without a word is a gap a fight can hide in.</summary>
+    private const long LongSilenceMs = 5_000;
 
     /// <summary>The last push of a fight, closed. IINACT names a fight only when it ends it, so the name comes from the log.</summary>
     private static CombatEvent Finished(CombatEvent last)

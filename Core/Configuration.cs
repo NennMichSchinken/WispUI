@@ -2129,7 +2129,8 @@ public sealed class Configuration : IPluginConfiguration
         }
     }
 
-    private static void SoftenMarks(PartyFramesConfig cfg)
+    /// <summary>The step to version 25, for the settings, every profile and a pasted code alike.</summary>
+    internal static void SoftenMarks(PartyFramesConfig cfg)
     {
         cfg.CleanseOpacity = cfg.CleanseOpacity == 1f ? DefaultMarkOpacity : cfg.CleanseOpacity;
         cfg.RaiseOpacity = cfg.RaiseOpacity == 1f ? DefaultMarkOpacity : cfg.RaiseOpacity;
