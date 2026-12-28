@@ -57,6 +57,7 @@ internal sealed class QualityOfLifeScreen
         Chrome.GroupScope ring = this.DrawCursorRing(Chrome.ColumnX(origin.X, width, 1), origin.Y, column, out float ringHeight);
         float y = origin.Y + Chrome.GroupFrameRow(slidecast, slidecastHeight, ring, ringHeight) + Tokens.Metric.ColumnGutter;
 
+        Chrome.BeginGroupRow();
         Chrome.GroupScope stats = this.DrawStats(Chrome.ColumnX(origin.X, width, 0), y, column, out float statsHeight);
         y += Chrome.GroupFrame(stats, statsHeight) + Tokens.Metric.ColumnGutter;
 
